@@ -7,7 +7,7 @@ const el = {
   close: document.getElementById('close')
 };
 
-const VIA = { page: '已打开的页面', direct: '直连接口', window: '后台页面' };
+const VIA = { page: '已打开的页面', direct: '直连接口', window: '旧后台页面' };
 
 function send(msg) {
   return new Promise(function (resolve) {
@@ -28,6 +28,12 @@ function line(dot, key, value) {
   return '<span class="dot ' + dot + '"></span><span class="k">' + key + '</span>' + value;
 }
 
+function escapeHtml(s) {
+  return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+    return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+  });
+}
+
 function render(d) {
   const s = (d && d.state) || {};
   const alarm = d && d.alarm;
@@ -36,7 +42,7 @@ function render(d) {
   if (!s.lastCheck) {
     lines.push(line('', '检查', '还没有记录'));
   } else if (s.error) {
-    lines.push(line('bad', '检查', s.error));
+    lines.push(line('bad', '检查', escapeHtml(s.error)));
   } else {
     lines.push(line('ok', '检查', clock(s.lastCheck) + ' 正常 · 读到 <b>' + (s.unread || 0) + '</b> 条未读'
       + (s.via ? ' · ' + (VIA[s.via] || s.via) : '')));

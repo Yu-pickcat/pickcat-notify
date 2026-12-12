@@ -63,11 +63,15 @@ function markChips() {
   });
 }
 
-/* 打开站内消息中心，能带上分类 tab 就直接带过去 */
+/* 打开站内消息中心，能带上分类 tab 就直接带过去。
+   站点只有 mention / reply / like / system 四栏，关注类归 system；
+   走后台 openTab，才能复用已开的那一个消息中心标签，不叠一排。 */
 function openCenter(f) {
+  const CENTER_TABS = ['mention', 'reply', 'like', 'system'];
+  let tab = CENTER_TABS.indexOf(f) >= 0 ? f : (f === 'follow' ? 'system' : '');
   let url = 'https://pickcat.dao3.fun/notifications';
-  if (f && f !== 'all') url += '?tab=' + f;
-  chrome.tabs.create({ url: url });
+  if (tab) url += '?tab=' + tab;
+  send({ type: 'PC_OPEN_URL', url: url });
 }
 
 function paintFeed() {
@@ -105,7 +109,7 @@ function itemRow(it) {
     const where = it.workId ? '查看作品' : (it.profileId ? '查看对方主页' : '查看帖子');
     row.title = where + (it.floor ? '第 ' + it.floor + ' 楼' : '');
     row.addEventListener('click', function () {
-      send({ type: 'PC_OPEN_POST', topicId: it.topicId, workId: it.workId, profileId: it.profileId, floor: it.floor, category: it.category, actor: it.actor, ts: it.ts });
+      send({ type: 'PC_OPEN_POST', postId: it.postId, topicId: it.topicId, workId: it.workId, profileId: it.profileId, floor: it.floor, category: it.category, actor: it.actor, ts: it.ts });
       /* 看过的这条立刻从列表撤掉，不等下一次检查 */
       lastRecent = lastRecent.filter(function (x) { return x !== it; });
       markChips();

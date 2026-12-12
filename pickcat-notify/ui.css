@@ -36,7 +36,11 @@
   --r-icon: 12px;
   --r-icon-s: 8px;
   --r-chip: 999px;
-  --r-sheet: 30px;
+  --r-sheet: 28px;
+  /* 液态玻璃的三层光：顶面受光、边缘一道亮线、外投影 */
+  --sheet-halo: rgba(255, 255, 255, .55);
+  --sheet-ring: rgba(255, 255, 255, .30);
+  --sheet-top: rgba(255, 255, 255, .16);
   --on-brand: #ffffff;
   --shadow-card: 0 14px 34px -22px rgba(19, 21, 30, .42);
   --shadow-pop: 0 30px 76px -32px rgba(10, 12, 18, .5);
@@ -64,10 +68,13 @@
     --scroll: rgba(255, 255, 255, .10);
     --track: rgba(255, 255, 255, .05);
     --range-track: rgba(255, 255, 255, .15);
-    --sheet-rgb: 46 47 50;
-    --sheet-a: .820;
-    --sheet-a2: .780;
+    --sheet-rgb: 54 55 59;
+    --sheet-a: .860;
+    --sheet-a2: .820;
     --sheet-bg: linear-gradient(158deg, rgb(var(--sheet-rgb) / var(--sheet-a)), rgb(var(--sheet-rgb) / var(--sheet-a2)));
+    --sheet-halo: rgba(255, 255, 255, .16);
+    --sheet-ring: rgba(255, 255, 255, .14);
+    --sheet-top: rgba(255, 255, 255, .10);
     --signal: #ff5f55;
     --ok: #46cf8f;
     --shadow-card: 0 1px 0 rgba(255, 255, 255, .10) inset, 0 16px 40px -20px rgba(0, 0, 0, .95), 0 2px 10px rgba(0, 0, 0, .35);
@@ -439,29 +446,37 @@ input[type="time"]:focus, .num:focus, .kw:focus {
   opacity: 1;
   visibility: visible;
   pointer-events: auto;
-  background-color: rgba(8, 8, 12, .52);
-  -webkit-backdrop-filter: blur(4px);
-  backdrop-filter: blur(4px);
+  background-color: rgba(8, 8, 12, .46);
+  -webkit-backdrop-filter: blur(7px) saturate(1.15);
+  backdrop-filter: blur(7px) saturate(1.15);
   transition:
     opacity .22s var(--ease),
-    background-color .30s var(--ease),
-    -webkit-backdrop-filter .30s var(--ease),
-    backdrop-filter .30s var(--ease),
+    background-color .34s var(--ease),
+    -webkit-backdrop-filter .34s var(--ease),
+    backdrop-filter .34s var(--ease),
     visibility 0s;
 }
 
 
 .sheet {
+  position: relative;
   width: 100%;
   max-width: 400px;
   padding: 16px;
   border: 1px solid var(--glass-border);
   border-radius: var(--r-sheet);
-  background: var(--sheet-bg);
-  box-shadow: var(--shadow-pop);
-  -webkit-backdrop-filter: blur(18px) saturate(1.2);
-  backdrop-filter: blur(18px) saturate(1.2);
-  transform: translate(var(--mx, 0px), calc(16px + var(--my, 0px))) scale(.9);
+  /* 玻璃面：底色 + 顶面一层受光，光从上往下淡掉，像面板被顶灯照到的那一面 */
+  background-color: rgb(var(--sheet-rgb) / var(--sheet-a2));
+  background-image:
+    linear-gradient(180deg, var(--sheet-top), rgba(255, 255, 255, 0) 42%),
+    var(--sheet-bg);
+  box-shadow:
+    inset 0 1px 0 var(--sheet-halo),
+    inset 0 0 0 1px var(--sheet-ring),
+    var(--shadow-pop);
+  -webkit-backdrop-filter: blur(26px) saturate(1.35);
+  backdrop-filter: blur(26px) saturate(1.35);
+  transform: translate(var(--mx, 0px), calc(22px + var(--my, 0px))) scale(.86);
   transform-origin: var(--ox, 50%) var(--oy, 40%);
   opacity: 0;
   transition: transform .26s var(--ease), opacity .22s var(--ease);
@@ -471,7 +486,7 @@ input[type="time"]:focus, .num:focus, .kw:focus {
 .mask.show .sheet {
   transform: none;
   opacity: 1;
-  transition: transform .46s var(--spring), opacity .30s var(--ease);
+  transition: transform .34s var(--spring), opacity .24s var(--ease);
 }
 
 .sheet-title {
@@ -498,9 +513,9 @@ input[type="time"]:focus, .num:focus, .kw:focus {
 }
 
 /* 三条依次往上归位，看着是跟着面板一起浮上来的 */
-.mask.show .opt { transform: none; transition-delay: .05s, 0s, 0s; }
-.mask.show .opt:nth-of-type(2) { transition-delay: .10s, 0s, 0s; }
-.mask.show .opt:nth-of-type(3) { transition-delay: .15s, 0s, 0s; }
+.mask.show .opt { transform: none; transition-delay: .02s, 0s, 0s; }
+.mask.show .opt:nth-of-type(2) { transition-delay: .06s, 0s, 0s; }
+.mask.show .opt:nth-of-type(3) { transition-delay: .10s, 0s, 0s; }
 
 .opt:hover { border-color: var(--glass-border); background: var(--surface); }
 .mask.show .opt:active { transform: scale(.985); transition-delay: 0s, 0s, 0s; }
@@ -1007,29 +1022,37 @@ input[type="time"]:focus, .num:focus, .kw:focus {
   opacity: 1;
   visibility: visible;
   pointer-events: auto;
-  background-color: rgba(8, 8, 12, .52);
-  -webkit-backdrop-filter: blur(4px);
-  backdrop-filter: blur(4px);
+  background-color: rgba(8, 8, 12, .46);
+  -webkit-backdrop-filter: blur(7px) saturate(1.15);
+  backdrop-filter: blur(7px) saturate(1.15);
   transition:
     opacity .22s var(--ease),
-    background-color .30s var(--ease),
-    -webkit-backdrop-filter .30s var(--ease),
-    backdrop-filter .30s var(--ease),
+    background-color .34s var(--ease),
+    -webkit-backdrop-filter .34s var(--ease),
+    backdrop-filter .34s var(--ease),
     visibility 0s;
 }
 
 
 .sheet {
+  position: relative;
   width: 100%;
   max-width: 400px;
   padding: 16px;
   border: 1px solid var(--glass-border);
   border-radius: var(--r-sheet);
-  background: var(--sheet-bg);
-  box-shadow: var(--shadow-pop);
-  -webkit-backdrop-filter: blur(18px) saturate(1.2);
-  backdrop-filter: blur(18px) saturate(1.2);
-  transform: translate(var(--mx, 0px), calc(16px + var(--my, 0px))) scale(.9);
+  /* 玻璃面：底色 + 顶面一层受光，光从上往下淡掉，像面板被顶灯照到的那一面 */
+  background-color: rgb(var(--sheet-rgb) / var(--sheet-a2));
+  background-image:
+    linear-gradient(180deg, var(--sheet-top), rgba(255, 255, 255, 0) 42%),
+    var(--sheet-bg);
+  box-shadow:
+    inset 0 1px 0 var(--sheet-halo),
+    inset 0 0 0 1px var(--sheet-ring),
+    var(--shadow-pop);
+  -webkit-backdrop-filter: blur(26px) saturate(1.35);
+  backdrop-filter: blur(26px) saturate(1.35);
+  transform: translate(var(--mx, 0px), calc(22px + var(--my, 0px))) scale(.86);
   transform-origin: var(--ox, 50%) var(--oy, 40%);
   opacity: 0;
   transition: transform .26s var(--ease), opacity .22s var(--ease);
@@ -1039,7 +1062,7 @@ input[type="time"]:focus, .num:focus, .kw:focus {
 .mask.show .sheet {
   transform: none;
   opacity: 1;
-  transition: transform .46s var(--spring), opacity .30s var(--ease);
+  transition: transform .34s var(--spring), opacity .24s var(--ease);
 }
 
 .sheet-title {
@@ -1066,9 +1089,9 @@ input[type="time"]:focus, .num:focus, .kw:focus {
 }
 
 /* 三条依次往上归位，看着是跟着面板一起浮上来的 */
-.mask.show .opt { transform: none; transition-delay: .05s, 0s, 0s; }
-.mask.show .opt:nth-of-type(2) { transition-delay: .10s, 0s, 0s; }
-.mask.show .opt:nth-of-type(3) { transition-delay: .15s, 0s, 0s; }
+.mask.show .opt { transform: none; transition-delay: .02s, 0s, 0s; }
+.mask.show .opt:nth-of-type(2) { transition-delay: .06s, 0s, 0s; }
+.mask.show .opt:nth-of-type(3) { transition-delay: .10s, 0s, 0s; }
 
 .opt:hover { border-color: var(--glass-border); background: var(--surface); }
 .mask.show .opt:active { transform: scale(.985); transition-delay: 0s, 0s, 0s; }
@@ -1246,3 +1269,75 @@ input[type="time"]:focus, .num:focus, .kw:focus {
 }
 
 /* 卡片在浅色下与深色同一套圆角，不再单独收边 */
+
+/* ---------- 折叠区：非主要的东西默认收起来，点一下才展开 ----------
+   外壳还是同一张卡片、同一个 22px 连续圆角，展开是往下推而不是弹窗 */
+.fold {
+  padding: 0;
+  overflow: hidden;
+}
+
+.fold-head {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin: 0;
+  padding: 17px 20px;
+  list-style: none;
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 650;
+  letter-spacing: -.01em;
+  color: var(--ink);
+  border-radius: var(--r-card);
+  transition: background .16s var(--ease);
+}
+
+.fold-head::-webkit-details-marker { display: none; }
+
+.fold-head:hover { background: var(--surface-2); }
+
+.fold-hint {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 500;
+  letter-spacing: 0;
+}
+
+.fold-head::after {
+  content: "";
+  width: 8px;
+  height: 8px;
+  margin-left: 3px;
+  border-right: 1.5px solid var(--muted);
+  border-bottom: 1.5px solid var(--muted);
+  transform: rotate(45deg) translate(-2px, -2px);
+  transition: transform .24s var(--spring);
+}
+
+.fold[open] .fold-head::after {
+  transform: rotate(-135deg) translate(-2px, -2px);
+}
+
+.fold[open] .fold-head { border-radius: var(--r-card) var(--r-card) 0 0; }
+
+.fold-body {
+  animation: fold-in .26s var(--ease) both;
+}
+
+@keyframes fold-in {
+  from { opacity: 0; transform: translateY(-4px); }
+  to   { opacity: 1; transform: none; }
+}
+
+/* 展开以后不要再叠一块卡片，只留一道分隔线 */
+.card-in-fold {
+  margin: 0;
+  padding: 18px 20px;
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}

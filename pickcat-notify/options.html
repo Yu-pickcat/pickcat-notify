@@ -37,11 +37,59 @@
   .note b { color: var(--ink); font-weight: 600; }
   .note-row { padding: 3px 0; }
 
-  .dnd { display: none; align-items: center; gap: 8px; padding: 3px 0 11px; color: var(--muted); font-size: 12px; }
+  .dnd { display: none; flex-direction: column; gap: 9px; padding: 3px 0 11px; color: var(--muted); font-size: 12px; }
   .dnd.show { display: flex; }
 
+  .dnd-list { display: flex; flex-direction: column; gap: 8px; }
+  .dnd-row {
+    display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+    padding: 7px 10px; border-radius: 12px; background: rgba(128, 128, 136, .10);
+    transition: opacity .16s var(--ease);
+  }
+  .dnd-row.is-off { opacity: .5; }
+  .dnd-row input[type="checkbox"] { width: 16px; height: 16px; margin: 0; accent-color: var(--brand); }
+  .dnd-time {
+    border: 1px solid var(--line); border-radius: 8px; background: var(--surface-solid);
+    color: var(--ink); font: inherit; font-size: 13px; padding: 5px 8px;
+    color-scheme: light dark;
+  }
+  .dnd-arrow { opacity: .5; font-size: 12px; }
+  .dnd-days { display: flex; gap: 3px; margin-left: auto; }
+  .dnd-day {
+    width: 26px; height: 26px; padding: 0; border: 0; border-radius: 8px;
+    background: rgba(128, 128, 136, .12); color: var(--ink-2);
+    font: inherit; font-size: 12px; opacity: .62; cursor: pointer;
+    transition: background .14s var(--ease), opacity .14s var(--ease);
+  }
+  .dnd-day:hover { opacity: .9; }
+  .dnd-day.is-on { background: var(--brand); color: #fff; opacity: 1; font-weight: 600; }
+  .dnd-del {
+    border: 0; border-radius: 8px; background: transparent; color: var(--ink-2);
+    opacity: .55; font: inherit; font-size: 12px; padding: 5px 7px; cursor: pointer;
+  }
+  .dnd-del:hover { opacity: 1; color: var(--brand); }
+  .dnd-foot { display: flex; align-items: center; gap: 10px; }
+  .dnd-hint { color: var(--faint); font-size: 11.5px; }
+  .dnd-allow .row-desc { margin-bottom: 7px; }
+
+  .kw-list { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 9px 0 7px; }
+  .kw-chip {
+    display: inline-flex; align-items: center; gap: 4px;
+    padding: 5px 6px 5px 10px; border-radius: 999px;
+    background: rgba(128, 128, 136, .12); color: var(--ink-2);
+    font-size: 12.5px; line-height: 1;
+  }
+  .kw-del {
+    width: 18px; height: 18px; padding: 0; border: 0; border-radius: 50%;
+    background: transparent; color: inherit; opacity: .55;
+    font: inherit; font-size: 13px; line-height: 1; cursor: pointer;
+  }
+  .kw-del:hover { opacity: 1; background: rgba(128, 128, 136, .2); }
+  .kw-add { display: flex; gap: 8px; align-items: center; }
+
   .kw {
-    width: 100%; max-width: 430px; padding: 8px 12px;
+    flex: 1 1 auto; min-width: 0; width: auto; padding: 8px 12px;
+    resize: vertical; min-height: 40px; line-height: 1.55;
     border: 1px solid var(--line); border-radius: var(--r-ctl);
     background: var(--surface-solid); color: var(--ink);
     font: inherit; font-size: 12.5px;
@@ -55,14 +103,128 @@
   .upd-status { line-height: 1.6; }
   .upd-status.new { color: var(--ink); font-weight: 600; }
   .upd-status.bad { color: var(--signal); }
+  .upd-dl {
+    display: none; margin-top: 10px; padding: 10px 11px 9px;
+    border: 1px solid var(--line); border-radius: var(--r-item); background: var(--track);
+  }
+  .upd-dl.show { display: block; }
+  .upd-track { height: 7px; border-radius: 999px; background: rgba(128,128,136,.18); overflow: hidden; }
+  .upd-track > i { display: block; width: 0; height: 100%; border-radius: 999px; background: var(--brand); transition: width .16s linear; }
+  .upd-dl.bad .upd-track > i { background: var(--signal); }
+  .upd-meta { display: flex; align-items: baseline; gap: 9px; margin-top: 6px; min-width: 0; font-size: 11px; color: var(--muted); }
+  .upd-pct { flex: none; color: var(--ink); font-weight: 650; font-variant-numeric: tabular-nums; }
+  .upd-msg { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .upd-speed { flex: none; font-variant-numeric: tabular-nums; }
+  .upd-hint { display: none; margin-top: 7px; font-size: 11px; line-height: 1.65; color: var(--muted); }
+  .upd-hint.show { display: block; }
 
   .foot { margin-top: 16px; }
 
-  .beta-tag {
-    display: inline-block; vertical-align: 2px; margin-left: 6px;
-    padding: 1px 7px; border-radius: 999px;
-    font-size: 10.5px; font-weight: 600; letter-spacing: .02em;
-    color: var(--brand); background: var(--brand-soft);
+  /* 通知统计：横向小柱，按站点红做，不另配一套色 */
+  .wk-item { margin: 10px 0; }
+  .wk-head { display: flex; justify-content: space-between; gap: 10px; font-size: 12.5px; color: var(--muted); margin-bottom: 4px; }
+  .wk-head b { color: var(--ink); font-weight: 600; }
+  .wk-bar { height: 8px; border-radius: 999px; background: rgba(128, 128, 136, .18); overflow: hidden; }
+  .wk-bar > i { display: block; height: 100%; border-radius: 999px; background: var(--brand); }
+  .wk-hint { font-size: 11px; color: var(--faint); margin: 2px 0 6px; }
+  .wk-plot { display: flex; align-items: flex-start; gap: 5px; margin-top: 2px; }
+  .wk-yaxis { position: relative; width: 34px; height: 300px; flex: 0 0 34px; font-size: 10px; color: var(--faint); }
+  .wk-yaxis span { position: absolute; right: 3px; transform: translateY(50%); line-height: 1; white-space: nowrap; }
+  .wk-scroll {
+    flex: 1 1 auto; min-width: 0; overflow-x: auto; overflow-y: hidden;
+    touch-action: pan-y; user-select: none; cursor: grab;
+  }
+  .wk-scroll.dragging { cursor: grabbing; scroll-behavior: auto; }
+  .wk-scroll::-webkit-scrollbar { height: 6px; }
+  .wk-scroll::-webkit-scrollbar-thumb { background: var(--line); border-radius: 3px; }
+  .wk-canvas { min-width: 100%; }
+  .wk-bars { position: relative; height: 300px; border-left: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+  .wk-grid { position: absolute; inset: 0; pointer-events: none; }
+  .wk-grid i { position: absolute; left: 0; right: 0; border-top: 1px dashed var(--line); opacity: .75; }
+  .wk-bars .wk-hours { position: absolute; inset: 0; display: flex; align-items: flex-end; gap: 1px; height: 100%; margin: 0; padding: 0 3px; box-sizing: border-box; }
+  .wk-hours > i { flex: 1 1 0; min-width: 1px; border-radius: 3px 3px 0 0; background: var(--brand); opacity: .8; }
+  .wk-axis { display: flex; justify-content: space-between; gap: 6px; font-size: 11px; color: var(--faint); margin-top: 5px; }
+  .wk-axis span { white-space: nowrap; }
+  .wk-note { margin-top: 7px; font-size: 11.5px; color: var(--muted); }
+  .zoom-row { display: flex; align-items: center; gap: 8px; margin-top: 7px; }
+  .zoom-step { width: 42px; min-width: 42px; padding-left: 0; padding-right: 0; font-size: 18px; line-height: 1; }
+  .zoom-label { flex: 1; text-align: center; font-size: 12px; color: var(--ink); font-weight: 600; }
+  .wk-daterow { display: flex; align-items: center; gap: 6px; margin-top: 8px; flex-wrap: wrap; font-size: 12px; color: var(--muted); }
+  .wk-daterow[hidden] { display: none; }
+  .wk-date { height: 30px; padding: 0 7px; border: 1px solid var(--line); border-radius: 7px; background: var(--surface); color: var(--ink); font: inherit; font-size: 11.5px; }
+  .wk-daterow .btn { margin-left: auto; }
+  .wk-filter { display: flex; align-items: center; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+  .wk-filter .seg { flex: 1 1 300px; }
+  .wk-date-toggle { border: 0; background: transparent; color: var(--muted); font: inherit; font-size: 11.5px; padding: 6px 2px; cursor: pointer; white-space: nowrap; }
+  .wk-date-toggle:hover { color: var(--ink); }
+  .wk-mode { display: flex; align-items: center; gap: 10px; margin-top: 12px; flex-wrap: wrap; font-size: 11.5px; color: var(--muted); }
+  .wk-mode .seg { flex: 1 1 280px; min-width: 0; }
+  .wk-mode .seg > button { flex: 1 1 0; min-width: 0; padding: 0 4px; font-size: 11px; }
+  .wk-gran { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }
+  .wk-gran[hidden] { display: none; }
+  .wk-gran-label { font-size: 11px; color: var(--muted); }
+  .wk-gran-item { display: inline-flex; align-items: center; gap: 4px; padding: 4px 7px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--muted); font-size: 11px; cursor: pointer; }
+  .wk-gran-item.on { color: var(--ink); background: var(--track); }
+  .wk-gran-item input { width: 13px; height: 13px; margin: 0; accent-color: var(--brand); }
+  .wk-top { margin-top: 12px; padding: 11px 13px 9px; border: 1px solid var(--line); border-radius: 14px; background: var(--track); }
+  .wk-top-title { font-size: 11.5px; color: var(--muted); margin-bottom: 4px; }
+  .wk-top-row { display: flex; align-items: center; gap: 10px; min-height: 40px; }
+  .wk-top-row + .wk-top-row { border-top: 1px dashed var(--line); }
+  .wk-top-row > em { width: 66px; flex: none; font-style: normal; color: var(--ink); font-size: 12px; }
+  .wk-top-seg { flex: 1 1 auto; min-width: 0; display: flex; gap: 6px; padding: 0; border: 0; background: transparent; }
+  .wk-top-seg > button { flex: 1 1 0; min-width: 0; height: 38px; font-size: 12px; font-weight: 600; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; }
+  .wk-top-seg > button[data-on="1"] { color: #fff; background: transparent; border-color: transparent; }
+  .wk-kpis { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 14px 0 10px; }
+  .wk-kpi { border: 1px solid var(--line); border-radius: 12px; padding: 9px 11px; background: var(--surface); min-width: 0; }
+  .wk-kpi > span { display: block; font-size: 11px; color: var(--muted); }
+  .wk-kpi > b { display: block; margin-top: 2px; font-size: 20px; line-height: 1.25; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .wk-kpi > i { display: block; margin-top: 1px; font-style: normal; font-size: 11px; color: var(--muted); }
+  .wk-rank-list { display: grid; gap: 2px; margin-top: 3px; }
+  .wk-rank-more { margin-top: 4px; }
+  .wk-rank-row { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 11.5px; line-height: 17px; }
+  .wk-rank-no { flex: 0 0 16px; width: 16px; height: 16px; border-radius: 50%; background: var(--track); color: var(--muted); font-size: 10px; line-height: 16px; text-align: center; font-weight: 600; }
+  .wk-rank-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); }
+  .wk-rank-row em { flex: 0 0 auto; font-style: normal; font-size: 10.5px; color: var(--muted); }
+  .wk-rank-empty { padding-top: 4px; font-size: 11.5px; color: var(--muted); }
+  .wk-chart { border: 1px solid var(--line); border-radius: 12px; padding: 10px 11px 8px; background: var(--surface); }
+  .wk-chart-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 6px; }
+  .wk-chart-head b { font-size: 13px; color: var(--ink); }
+  .wk-chart-head span { font-size: 11px; color: var(--muted); text-align: right; }
+  .wk-insight { font-size: 11.5px; color: var(--muted); margin-top: 6px; line-height: 1.6; }
+  .wk-types { font-size: 11.5px; color: var(--muted); margin-top: 10px; line-height: 1.7; }
+  .wk-types b { color: var(--ink); font-weight: 600; }
+  .wk-actions { margin-top: 12px; }
+  @media (max-width: 560px) {
+    .wk-kpis { grid-template-columns: 1fr; }
+  }
+  .wk-note b { color: var(--ink); font-weight: 600; }
+
+  /* 导出预览：先看真实成图，点保存才下载 */
+  .preview-sheet { max-width: min(760px, 92vw); max-height: 90vh; display: flex; flex-direction: column; }
+  .preview-meta { margin: -3px 0 10px; color: var(--muted); font-size: 11.5px; line-height: 1.7; }
+  .preview-frame {
+    flex: 1 1 auto; min-height: 0; overflow: auto; padding: 8px;
+    border: 1px solid var(--line); border-radius: var(--r-item);
+    background: rgba(128, 128, 136, .08);
+  }
+  .preview-frame img {
+    display: block; width: 100%; height: auto; max-height: 64vh;
+    margin: 0 auto; object-fit: contain; border-radius: 8px;
+    box-shadow: 0 12px 32px -20px rgba(0, 0, 0, .45);
+  }
+  .preview-sheet .sheet-foot { flex: 0 0 auto; }
+
+  .detail { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 10px; }
+  .detail summary {
+    cursor: pointer; font-size: 12.5px; color: var(--muted); list-style: none;
+    display: flex; align-items: center; gap: 6px;
+  }
+  .detail summary::-webkit-details-marker { display: none; }
+  .detail summary::before { content: '›'; transition: transform .16s var(--ease); }
+  .detail[open] summary::before { transform: rotate(90deg); }
+  .detail code {
+    font-size: 11.5px; padding: 1px 5px; border-radius: 5px;
+    background: var(--surface-solid); border: 1px solid var(--line);
   }
 </style>
 </head>
@@ -102,32 +264,66 @@
     </div>
   </div>
 
-  <div class="card">
-    <div class="sec-title">站点外观 <span class="beta-tag">测试版</span></div>
+  <details class="card fold" id="skinFold">
+    <summary class="fold-head">猫衣<span class="fold-hint">Pickcat 站点皮肤 · 圆角 · 动效</span></summary>
+    <div class="fold-body">
+    <div class="card card-in-fold">
     <div class="row">
       <div>
-        <div class="row-label">Pickcat 网页跟着一起换</div>
-        <div class="row-desc">只动圆角、桌面悬浮顶栏和打开动效；配色、模糊、手机底栏、头像图片全部保持官网原样，关掉一个开关就完全回到原站</div>
+        <div class="row-label">给 Pickcat 网页穿猫衣</div>
+        <div class="row-desc">把 pickcat.dao3.fun 的底色、卡片、悬浮顶栏和底栏、二级浮窗都换成同一套「猫衣」；关掉就回到官网原样</div>
       </div>
       <div class="switch" id="swSiteSkin"><div class="knob"></div></div>
     </div>
+
     <div class="row row-col">
       <div class="row-label">卡片圆角</div>
-      <div class="row-desc">只动圆角，配色一个值不改；卡片 28（可选 24/32），浮窗同级、顶栏 22、输入 12、卡内小块 16；头像和图片不碰</div>
+      <div class="row-desc">只影响卡片、浮层这种大块容器；输入框、列表行、表格、正文区永远是直角</div>
       <div class="seg" id="radiusSeg">
         <button type="button" data-v="24">24</button>
         <button type="button" data-v="28">28</button>
         <button type="button" data-v="32">32</button>
       </div>
     </div>
+
     <div class="row">
       <div>
-        <div class="row-label">全直角</div>
-        <div class="row-desc">输入框、卡片、表格、入口按钮一起收平；头像和图片仍然不动</div>
+        <div class="row-label">输入框和小标签也切直角</div>
+        <div class="row-desc">打开后，输入框、搜索框、话题标签变直角；只有带这些元素的页面（发帖、搜索、设置）看得出变化，首页本来就没有输入框</div>
       </div>
       <div class="switch" id="swSquare"><div class="knob"></div></div>
     </div>
-  </div>
+
+    <div class="row">
+      <div>
+        <div class="row-label">关掉动效</div>
+        <div class="row-desc">转场淡入、弹窗 Q 弹、hover 抬升，连同打开帖子和返回时的翻页动画一起停掉，页面直接换；系统开了"减少动态效果"时也会自动按这个走</div>
+      </div>
+      <div class="switch" id="swNoMotion"><div class="knob"></div></div>
+    </div>
+
+    <div class="row row-col">
+      <div class="row-label">顶栏到内容的距离</div>
+      <div class="row-desc">紧凑 6、标准 8、宽松 12；这一条对所有页面同时生效，不再有某一页特别空</div>
+      <div class="seg" id="gapSeg">
+        <button type="button" data-v="6">紧凑</button>
+        <button type="button" data-v="8">标准</button>
+        <button type="button" data-v="12">宽松</button>
+      </div>
+    </div>
+
+    <details class="detail">
+      <summary>详细说明：这些项各自改了什么</summary>
+      <div class="note">
+        <div class="note-row"><b>卡片圆角</b>：改 <code>--pcl-r-card</code>，只作用在卡片、浮层、下拉这类大块容器。输入框 10、小标签 6、图片 12 是固定的，不跟这一档变。</div>
+        <div class="note-row"><b>全直角</b>：给根节点加 <code>pcl-square</code>，把输入框、搜索框、话题标签也压成直角，适合喜欢硬边的人。</div>
+        <div class="note-row"><b>关动效</b>：加 <code>pcl-noanim</code>，所有 animation / transition 时长压到 0.001ms，页面切换变成瞬切。</div>
+        <div class="note-row"><b>顶栏距离</b>：改 <code>--pcl-gap</code>，顶栏下沿到第一块内容的距离；所有页共用同一个值，个别页的额外偏移已在样式里单独抵消。</div>
+      </div>
+    </details>
+    </div>
+    </div>
+  </details>
 
   <div class="mask" id="modeMask">
     <div class="sheet">
@@ -142,15 +338,22 @@
         <small>什么页面都不开，最省资源；读不到（比如登录 Cookie 带不上）就算这一步没成</small>
         <span class="pick-mark"><i class="ord"></i></span>
       </button>
-      <button type="button" class="opt pick" data-v="window">
-        <b>后台页兜底</b>
-        <small>用最小化的后台小窗读，最稳，但会占一个后台窗口</small>
-        <span class="pick-mark"><i class="ord"></i></span>
-      </button>
-      <div class="sheet-tip">勾几个就按勾的先后依次试；三个全勾上就等同于「智能」。</div>
+      <div class="sheet-tip">勾几个就按勾的先后依次试；两项都勾上就等同于「智能」。</div>
       <div class="sheet-foot">
         <button type="button" class="btn btn-ghost btn-sm" id="modeBack">返回智能</button>
         <button type="button" class="btn btn-primary btn-sm" id="modeApply">用这套顺序</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="mask" id="weekPreview">
+    <div class="sheet preview-sheet">
+      <div class="sheet-title">导出预览</div>
+      <div class="preview-meta" id="weekPreviewMeta"></div>
+      <div class="preview-frame"><img id="weekPreviewImg" alt="通知统计导出预览"></div>
+      <div class="sheet-foot">
+        <button type="button" class="btn btn-ghost btn-sm" id="weekPreviewClose">取消</button>
+        <button type="button" class="btn btn-primary btn-sm" id="weekPreviewSave">保存 PNG</button>
       </div>
     </div>
   </div>
@@ -184,7 +387,10 @@
       <div class="switch" id="swBadge"><div class="knob"></div></div>
     </div>
     <div class="row">
-      <div class="row-label">通知带提示音</div>
+      <div>
+        <div class="row-label">通知带提示音</div>
+        <div class="row-desc">用系统通知自带的提示音（Windows / Mac 都走系统）；系统开了免打扰或关了通知音就没声，关掉开关则静默弹窗</div>
+      </div>
       <div class="switch" id="swSound"><div class="knob"></div></div>
     </div>
     <div class="sub-title">哪些消息要弹通知</div>
@@ -225,17 +431,193 @@
     </div>
     <div class="row row-col">
       <div class="row-label">关注关键词</div>
-      <div class="row-desc">标题、摘要或作者名里出现这些词就一定弹，无视上面的开关；用逗号隔开，最多 10 个</div>
-      <input class="kw" id="kwInput" type="text" placeholder="比如：我的连载帖, 某个作者">
+      <div class="row-desc">标题、摘要或作者名里出现这些词就一定弹，无视上面的开关；最多 10 个</div>
+      <div class="kw-list" id="kwList"></div>
+      <div class="kw-add">
+        <textarea class="kw" id="kwInput" rows="2" placeholder="一次可以粘一串：逗号、顿号、分号、换行都认"></textarea>
+        <button class="btn btn-ghost btn-sm" id="kwAdd" type="button">加进去</button>
+      </div>
     </div>
     <div class="row">
-      <div class="row-label">免打扰时段</div>
+      <div>
+        <div class="row-label">免打扰</div>
+        <div class="row-desc">区段内不弹通知也不出声，未读照常统计；跨午夜按开始那天算</div>
+      </div>
       <div class="switch" id="swDnd"><div class="knob"></div></div>
     </div>
     <div class="dnd" id="dndBox">
-      <input type="time" id="dndStart"><span>到</span><input type="time" id="dndEnd"><span>不弹通知</span>
+      <div class="dnd-list" id="dndList"></div>
+      <div class="dnd-foot">
+        <button class="btn btn-ghost btn-sm" id="dndAdd" type="button">添加区段</button>
+        <span class="dnd-hint">最多 8 段</span>
+      </div>
+      <div class="dnd-allow">
+        <div class="row-desc">区段里这几类照样放行，一个都不选就是全静音</div>
+        <div class="seg seg-fill" id="allowSeg">
+          <button type="button" data-t="mention">@我</button>
+          <button type="button" data-t="reply">回复</button>
+          <button type="button" data-t="like">赞</button>
+          <button type="button" data-t="follow">关注</button>
+          <button type="button" data-t="system">系统</button>
+        </div>
+      </div>
     </div>
     </div>
+  </div>
+
+  <div class="card">
+    <div class="sec-title">静音名单</div>
+    <div class="row-desc">在名单里的作者、帖子、作品不再弹通知；未读数照常统计，不会漏消息。下面粘一条链接按＋就行（个人主页、帖子、作品地址都认），静音后这些动静不再弹。</div>
+    <div class="kw-add">
+        <input class="kw" id="muteInput" type="text" placeholder="粘链接：个人主页 / 帖子 / 作品都认；也可以直接填作者 id">
+        <button class="btn btn-ghost btn-sm" id="muteAdd" type="button">＋</button>
+      </div>
+    <div class="tail"><span class="upd-status" id="muteTip">粘一条链接，按＋就加进名单</span></div>
+    <div class="row">
+      <div>
+        <div class="row-label">静音的作者</div>
+        <div class="row-desc">他点赞、关注、回复都不弹</div>
+      </div>
+    </div>
+    <div class="kw-list" id="muteAuthors"></div>
+    <div class="row" style="border-top:1px solid var(--line-soft)">
+      <div>
+        <div class="row-label">静音的帖子 / 作品</div>
+        <div class="row-desc">这几条下面的动静都不弹，别人照常</div>
+      </div>
+    </div>
+    <div class="kw-list" id="muteItems"></div>
+  </div>
+
+  <div class="card">
+    <div class="sec-title">点通知去哪</div>
+    <div class="row row-col">
+      <div class="row-label">落点</div>
+      <div class="row-desc" id="tgtDesc">现在点通知直接落到那一楼，省一步</div>
+      <div class="seg" id="tgtSeg">
+        <button type="button" data-v="direct">直达那一楼</button>
+        <button type="button" data-v="center">消息中心</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="sec-title">页内提示</div>
+    <div class="row">
+      <div>
+        <div class="row-label">右下角也走一条</div>
+        <div class="row-desc">只在你正看着的那个 Pickcat 页面上走一条细的，3 秒自己消失，点一下直接跳过去；切走的标签不弹（弹了也看不见），系统通知和提示音照常</div>
+      </div>
+      <div class="switch" id="swToast"><div class="knob"></div></div>
+    </div>
+    <div class="btns">
+      <button class="btn btn-ghost btn-sm" id="toastTry" type="button">在打开的页面上试一条</button>
+    </div>
+    <div class="tail"><span class="upd-status" id="toastTip">要先把 Pickcat 页面开着</span></div>
+  </div>
+
+  <div class="card">
+    <div class="sec-title">推送到手机</div>
+    <div class="row-desc">填一个第三方地址，每条通知同时往那边发一次。ntfy、Bark、Server酱都认，别的地址按通用的 title / text / url 发。电脑查到消息才发，电脑彻底关机就不发。</div>
+    <div class="kw-add">
+      <input class="kw" id="pushInput" type="text" placeholder="https://ntfy.sh/你随手起的频道名">
+      <button class="btn btn-ghost btn-sm" id="pushSave" type="button">保存</button>
+    </div>
+    <div class="row">
+      <div>
+        <div class="row-label">开启推送</div>
+        <div class="row-desc">地址保存好再打开；打开时可以发一条试试</div>
+      </div>
+      <div class="switch" id="swPush"><div class="knob"></div></div>
+    </div>
+    <div class="btns">
+      <button class="btn btn-ghost btn-sm" id="pushTest" type="button">发一条试试</button>
+    </div>
+    <div class="tail"><span class="upd-status" id="pushTip">第一次保存会问一次这个网址的访问权限，允许之后才发得出去</span></div>
+  </div>
+
+  <div class="card">
+    <div class="sec-title">追更</div>
+    <div class="row-desc">把想盯的帖子粘进来，之后这帖有新楼就提醒一次。站点没有订阅接口，靠每 10 分钟翻一次帖子页数楼层，翻不动就当没变化。</div>
+    <div class="kw-add">
+      <input class="kw" id="followInput" type="text" placeholder="粘帖子链接：/forum/post/xxxx">
+      <button class="btn btn-ghost btn-sm" id="followAdd" type="button">＋</button>
+    </div>
+    <div class="tail"><span class="upd-status" id="followTip">粘一条帖子链接，按＋就加进来</span></div>
+    <div class="kw-list" id="followList"></div>
+  </div>
+
+  <div class="card" id="statsCard">
+    <div class="sec-title">通知统计</div>
+    <div class="row-desc">选一段时间，看看通知有多少、什么时候最多。下面只给这个范围适合的粒度，点「选粒度」可以自己开关。</div>
+    <div class="wk-filter">
+      <div class="seg seg-fill" id="weekSeg">
+        <button type="button" data-v="1" data-d="1">近 1 天</button>
+        <button type="button" data-v="7" data-d="7">近 7 天</button>
+        <button type="button" data-v="14" data-d="14">近 14 天</button>
+        <button type="button" data-v="30" data-d="30">近 30 天</button>
+        <button type="button" data-v="365" data-d="365">近 12 个月</button>
+      </div>
+      <button class="btn btn-ghost btn-sm" id="weekCustomToggle" type="button">自选日期</button>
+    </div>
+    <div class="wk-daterow" id="weekCustomBox" hidden>
+      <input class="wk-date" id="weekFrom" type="date" aria-label="开始日期">
+      <span>至</span>
+      <input class="wk-date" id="weekTo" type="date" aria-label="结束日期">
+      <button class="btn btn-ghost btn-sm" id="weekApply" type="button">查看</button>
+    </div>
+    <div class="wk-mode">
+      <span>时间粒度</span>
+      <div class="seg" id="weekModeSeg">
+        <button type="button" data-m="day">1天</button>
+        <button type="button" data-m="hour6">6小时</button>
+        <button type="button" data-m="hour">1小时</button>
+      </div>
+      <button class="btn btn-ghost btn-sm" id="weekGranBtn" type="button">选粒度</button>
+    </div>
+    <div class="wk-gran" id="weekGranBox" hidden></div>
+    <div class="wk-top">
+      <div class="wk-top-title">显示条数</div>
+      <div class="wk-top-row">
+        <em>最热闹</em>
+        <div class="seg wk-top-seg" id="weekTopSlotsSeg">
+          <button type="button" data-v="1">1 条</button>
+          <button type="button" data-v="3">3 条</button>
+          <button type="button" data-v="5">5 条</button>
+        </div>
+      </div>
+      <div class="wk-top-row">
+        <em>最常找你</em>
+        <div class="seg wk-top-seg" id="weekTopPeopleSeg">
+          <button type="button" data-v="1">1 条</button>
+          <button type="button" data-v="3">3 条</button>
+          <button type="button" data-v="5">5 条</button>
+        </div>
+      </div>
+    </div>
+    <div id="weekStat"><div class="upd-status">读取中…</div></div>
+    <div class="zoom-row" aria-label="图表缩放">
+      <button class="btn btn-ghost zoom-step" id="weekZoomOut" type="button" aria-label="缩小">−</button>
+      <span class="zoom-label" id="weekZoomLabel">标准</span>
+      <button class="btn btn-ghost zoom-step" id="weekZoomIn" type="button" aria-label="放大">＋</button>
+      <button class="btn btn-ghost btn-sm" id="weekZoomReset" type="button">重置</button>
+    </div>
+    <div class="wk-note" id="weekZoomDesc">拖动图往左右看，按 ＋/− 调时间精度。</div>
+    <div class="btns wk-actions">
+      <button class="btn btn-ghost btn-sm" id="weekLoad" type="button">刷新</button>
+      <button class="btn btn-ghost btn-sm" id="weekSave" type="button">导出图片</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="sec-title">备份与恢复</div>
+    <div class="row-desc">把设置、关键词、免打扰、静音名单、追更和推送配置导出成一个 JSON 文件；换电脑或换浏览器时导回来。文件里有推送地址，别随手发给别人。</div>
+    <div class="btns">
+      <button class="btn btn-ghost" id="exportSet" type="button">导出设置</button>
+      <button class="btn btn-ghost" id="importSet" type="button">导入设置</button>
+      <input type="file" id="importFile" accept="application/json,.json" style="display:none">
+    </div>
+    <div class="tail"><span class="upd-status" id="ioStatus"></span></div>
   </div>
 
   <div class="card">
@@ -245,43 +627,68 @@
       <button class="btn btn-ghost" id="checkNow">立即检查</button>
       <button class="btn btn-ghost" id="openSite">打开 Pickcat</button>
       <button class="btn btn-ghost" id="openWelcome">查看引导页</button>
-      <button class="btn btn-danger" id="closeHelper">关掉后台页面</button>
     </div>
     <div class="tail">
       <button class="mini" id="test">发一条测试通知</button>
     </div>
   </div>
 
-  <div class="card">
-    <div class="sec-title">关掉网页还能收到吗</div>
-    <div class="note">
-      <b>关掉 Pickcat 标签页：能。</b>检查跑在浏览器自己的定时任务里，跟网页开没开无关。<br>
-      <b>关掉浏览器窗口、进程还在后台：能。</b>要在 Chrome 设置里打开「关闭浏览器后继续运行后台应用」。<br>
-      <b>完全退出浏览器：不能。</b>浏览器进程没了，插件也停。
-    </div>
-    <div class="btns">
-      <button class="btn btn-ghost" id="closedTest">关掉所有 Pickcat 页面后测试</button>
-    </div>
-  </div>
-
-  <div class="card">
-    <div class="sec-title">版本与更新</div>
-    <div class="row row-col">
-      <div class="row-label">当前版本 <b id="verNow"></b></div>
-      <div class="row-desc upd-line"><span class="dot" id="updDot"></span><span class="upd-status" id="updStatus">解压加载的扩展不会自动更新，可以在这里手动查一次</span></div>
-      <div class="btns" style="margin-top:10px">
-        <button class="btn btn-ghost" id="checkUpdate">检查更新</button>
-        <button class="btn btn-primary" id="goDownload" style="display:none">去下载新版</button>
+  <div class="card" id="aboutFold">
+    <div class="sec-title">关于与更新</div>
+    <div class="fold-body">
+    <div class="card card-in-fold">
+      <div class="sec-title">关掉网页还能收到吗</div>
+      <div class="note">
+        <b>关掉 Pickcat 标签页：能。</b>检查跑在浏览器自己的定时任务里，跟网页开没开无关。<br>
+        <b>关掉浏览器窗口、进程还在后台：能。</b>要在 Chrome 设置里打开「关闭浏览器后继续运行后台应用」。<br>
+        <b>完全退出浏览器：不能。</b>浏览器进程没了，插件也停。
+      </div>
+      <div class="btns">
+        <button class="btn btn-ghost" id="closedTest">关掉所有 Pickcat 页面后测试</button>
       </div>
     </div>
+
+    <div class="card card-in-fold">
+      <div class="sec-title">版本与更新</div>
+      <div class="row row-col">
+        <div class="row-label">当前版本 <b id="verNow"></b></div>
+        <div class="row-desc upd-line"><span class="dot" id="updDot"></span><span class="upd-status" id="updStatus">解压加载的扩展不会自动更新，可以在这里手动查一次</span></div>
+        <div class="btns" style="margin-top:10px">
+          <button class="btn btn-ghost" id="checkUpdate">检查更新</button>
+          <button class="btn btn-primary" id="goDownload" style="display:none">下载并校验</button>
+          <button class="btn btn-ghost" id="openExt" style="display:none">打开扩展管理页</button>
+        </div>
+        <div class="upd-dl" id="updDl">
+          <div class="upd-track"><i id="updFill"></i></div>
+          <div class="upd-meta">
+            <span class="upd-pct" id="updPct">0%</span>
+            <span class="upd-msg" id="updMsg">正在准备…</span>
+            <span class="upd-speed" id="updSpeed"></span>
+          </div>
+        </div>
+        <div class="upd-hint" id="updHint"></div>
+      </div>
+    </div>
+    </div>
   </div>
 
-  <div class="byline foot">
-    <span>作者 <a class="repo" href="https://pickcat.dao3.fun/profile/01a101ad-91a6-7def-9134-a1b7ebe27c2b" target="_blank" rel="noopener"><b>羽Yu</b></a></span>
-    <span>项目仓库 <a class="repo" href="https://github.com/Yu-pickcat/pickcat-notify" target="_blank" rel="noopener">github.com/Yu-pickcat/pickcat-notify</a></span>
-    <span>只在本机读取，不保存密码</span>
+  <div class="card" id="aboutFoot">
+    <div class="sec-title">作者与仓库</div>
+    <div class="fold-body">
+      <div class="byline foot">
+        <span>作者 <a class="repo" href="https://pickcat.dao3.fun/profile/01a101ad-91a6-7def-9134-a1b7ebe27c2b" target="_blank" rel="noopener"><b>羽Yu</b></a></span>
+        <span>项目仓库 <a class="repo" href="https://github.com/Yu-pickcat/pickcat-notify" target="_blank" rel="noopener">github.com/Yu-pickcat/pickcat-notify</a></span>
+        <span>只在本机读取，不保存密码</span>
+      </div>
+    </div>
   </div>
 </div>
 <script src="options.js"></script>
 </body>
 </html>
+
+
+
+
+
+

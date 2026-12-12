@@ -5,12 +5,14 @@ const API_SUMMARY = BASE + '/api/v1/notification-summary';
 /* 一次多拉几条：站点默认 5 条，消息一多就有几条只进「还有 N 条」的汇总里，
    谁发的、哪条帖子全看不到。15 条足够覆盖一轮的新消息，也不至于把接口拉爆 */
 const API_LIST = BASE + '/api/v1/notifications?limit=15';
-const ICON_PATH = 'icons/hot128.png';
+/* 系统通知里那张图：Windows 的图标位就那么大，能做的是让图案自己占满，
+   别留一圈白边——以前用 hot128，150 来个像素里字形只占一半，缩到通知里就一小点。 */
+const ICON_PATH = 'icons/notify256.png';
 
 const DEFAULTS = {
   enabled: true,
   mode: 'smart',
-  chain: ['page', 'direct', 'window'],
+  chain: ['page', 'direct'],
   intervalMin: 1,
   notify: true,
   /* 关注类单独一档：想收新粉丝、又不想被管理通知打扰的人，终于能分开设了 */
@@ -23,9 +25,57 @@ const DEFAULTS = {
   dndEnabled: false,
   dndStart: '22:30',
   dndEnd: '07:00',
+  /* 多区段免打扰：每段 { id, on, start, end, days:[0..6] }，0 = 周日。
+     默认 null = 从没设过，读取时把旧的 dndStart / dndEnd 当成「每天一段」；
+     用户把段全删光后存 []，就不会再迁移回来 */
+  dndSegments: null,
+  /* 区段内仍然放行的类型（空数组 = 全静音）；关键词命中始终放行 */
+  dndAllowTypes: [],
+  /* 静音名单：这里面的作者、帖子、作品不再弹通知（未读数照常统计，不会漏消息） */
+  muteAuthors: [],
+  muteItems: [],
   /* 站点外观：给 pickcat.dao3.fun 套同一套皮肤；关掉就是官网原样 */
-  siteSkin: true
+  siteSkin: true,
+  /* 点通知去哪：direct = 直达那一楼；center = 消息中心（按这条消息的类型自动停到对应栏） */
+  notifyTarget: 'direct',
+  /* 页面内轻提示：右下角细条，3 秒自散 */
+  toast: false,
+  /* 推送到手机：一个第三方地址，每条通知同时发一次 */
+  pushOn: false,
+  pushUrl: '',
+  /* 追更：手动记下的帖子，后面有新楼就提醒一次 */
+  followTopics: []
 };
+
+/* 消息中心只有四个分类（站点自己的 tab 名：/notifications?tab=xxx）：
+   mention 提到我的 / reply 回复我的 / like 收到的赞 / system 系统通知。
+   点「消息中心」时按这条消息的类型自己落到对应那一栏，不让用户在设置里瞎选：
+   站点里 USER_MENTIONED、WORK_COMMENT_MENTIONED 属于 mention；
+   REPLY_CREATED、WORK_COMMENT_CREATED、WORK_COMMENT_REPLY_CREATED 属于 reply；
+   POST_LIKED、WORK_LIKED、WORK_COMMENT_LIKED 属于 like；其余（含 USER_FOLLOWED）都归 system。 */
+const CENTER_TABS = ['mention', 'reply', 'like', 'system'];
+const TYPE_TAB = {
+  USER_MENTIONED: 'mention',
+  WORK_COMMENT_MENTIONED: 'mention',
+  REPLY_CREATED: 'reply',
+  WORK_COMMENT_CREATED: 'reply',
+  WORK_COMMENT_REPLY_CREATED: 'reply',
+  POST_LIKED: 'like',
+  WORK_LIKED: 'like',
+  WORK_COMMENT_LIKED: 'like'
+};
+function tabForType(type) {
+  const t = String(type || '').toUpperCase();
+  if (TYPE_TAB[t]) return TYPE_TAB[t];
+  if (t.indexOf('MENTION') >= 0) return 'mention';
+  if (t.indexOf('REPLY') >= 0 || t.indexOf('COMMENT_CREATED') >= 0) return 'reply';
+  if (t.indexOf('LIKED') >= 0) return 'like';
+  return 'system';
+}
+function centerUrl(tab) {
+  const t = CENTER_TABS.indexOf(tab) >= 0 ? tab : 'system';
+  return BASE + '/notifications?tab=' + t;
+}
 
 const EMPTY_STATE = {
   unread: 0,
@@ -63,6 +113,30 @@ const MANIFEST_SOURCES = [
 ];
 const UPDATE_KEY = 'updateCheck';
 const UPDATE_TTL = 6 * 60 * 60 * 1000;
+/* 同一个 Release 资产的下载线路：GitHub 官方 + 19 个常用 GitHub 加速域名。
+   它们只改变下载地址，不改文件本身；每条都要在最后用 GitHub API 的 sha256 校验。 */
+const UPDATE_MIRRORS = [
+  { id: 'github', name: 'GitHub 官方', prefix: '' },
+  { id: 'ghproxy', name: 'ghproxy.net', prefix: 'https://ghproxy.net/' },
+  { id: 'ghfast', name: 'ghfast.top', prefix: 'https://ghfast.top/' },
+  { id: 'gh-proxy', name: 'gh-proxy.com', prefix: 'https://gh-proxy.com/' },
+  { id: 'ghproxy-cn', name: 'ghproxy.cn', prefix: 'https://ghproxy.cn/' },
+  { id: 'gh-proxy-net', name: 'gh-proxy.net', prefix: 'https://gh-proxy.net/' },
+  { id: 'ghps', name: 'ghps.cc', prefix: 'https://ghps.cc/' },
+  { id: 'ddlc', name: 'gh.ddlc.top', prefix: 'https://gh.ddlc.top/' },
+  { id: 'moeyy', name: 'github.moeyy.xyz', prefix: 'https://github.moeyy.xyz/' },
+  { id: 'llkk', name: 'gh.llkk.cc', prefix: 'https://gh.llkk.cc/' },
+  { id: '6yit', name: 'gh.6yit.com', prefix: 'https://gh.6yit.com/' },
+  { id: 'h233', name: 'gh.h233.eu.org', prefix: 'https://gh.h233.eu.org/' },
+  { id: 'llycloud', name: 'gh-proxy.llycloud.com', prefix: 'https://gh-proxy.llycloud.com/' },
+  { id: 'ghproxy-cfd', name: 'ghproxy.cfd', prefix: 'https://ghproxy.cfd/' },
+  { id: 'gh-proxy-org', name: 'gh-proxy.org', prefix: 'https://gh-proxy.org/' },
+  { id: 'ghproxy-org', name: 'ghproxy.org', prefix: 'https://ghproxy.org/' },
+  { id: 'ghapi999', name: 'gh.api.99988866.xyz', prefix: 'https://gh.api.99988866.xyz/' },
+  { id: 'ghproxy1888', name: 'ghproxy.1888866.xyz', prefix: 'https://ghproxy.1888866.xyz/' },
+  { id: 'ghproxy-cc', name: 'ghproxy.cc', prefix: 'https://ghproxy.cc/' },
+  { id: 'gh-proxy-vercel', name: 'gh-proxy.vercel.app', prefix: 'https://gh-proxy.vercel.app/' }
+];
 
 /* ---------- 通知记账（参考 PickScribe 的按 id 去重） ----------
    seen = 已经提醒过/已经见过的通知 id，首轮只记账不弹，避免装完把历史未读全弹一遍；
@@ -72,11 +146,48 @@ const NOTE_PREFIX = 'pickcat-n-';
 const SEEN_LIMIT = 300;
 const PENDING_LIMIT = 60;
 
+/* ---------- 静音名单 ---------- */
+
+/* 一条消息是不是被静音名单挡掉了：作者、帖子、作品三种，任一命中就闭嘴 */
+function mutedBy(c, one) {
+  if (!one) return false;
+  const authors = Array.isArray(c.muteAuthors) ? c.muteAuthors : [];
+  const items = Array.isArray(c.muteItems) ? c.muteItems : [];
+  if (one.actorId && authors.some(function (m) { return m && String(m.id) === String(one.actorId); })) return true;
+  if (one.topicId && items.some(function (m) { return m && m.kind === 'topic' && String(m.id) === String(one.topicId); })) return true;
+  if (one.workId && items.some(function (m) { return m && m.kind === 'work' && String(m.id) === String(one.workId); })) return true;
+  return false;
+}
+
 /* ---------- 存储 ---------- */
+
+/* 检查方式只留页面和直连：后台页兜底会自己弹小窗，已经停用；
+   旧设置里如果还存着 window / custom 含 window，读取时一律收回智能 */
+function cleanReadMode(s) {
+  const all = ['page', 'direct'];
+  const raw = s || {};
+  let mode = String(raw.mode || 'smart');
+  let chain = Array.isArray(raw.chain)
+    ? raw.chain.filter(function (k) { return all.indexOf(k) >= 0; })
+    : [];
+  const hadWindow = Array.isArray(raw.chain) && raw.chain.indexOf('window') >= 0;
+  if (mode === 'window' || hadWindow) mode = 'smart';
+  if (mode === 'custom') {
+    if (!chain.length) return { mode: 'smart', chain: all };
+    if (chain.length === 2) return { mode: 'smart', chain: all };
+    return { mode: 'custom', chain: chain };
+  }
+  if (mode === 'page' || mode === 'direct') return { mode: mode, chain: [mode] };
+  return { mode: 'smart', chain: all };
+}
 
 async function cfg() {
   const got = await chrome.storage.local.get('settings');
-  return Object.assign({}, DEFAULTS, got.settings || {});
+  const merged = Object.assign({}, DEFAULTS, got.settings || {});
+  const m = cleanReadMode(merged);
+  merged.mode = m.mode;
+  merged.chain = m.chain;
+  return merged;
 }
 
 async function st() {
@@ -108,25 +219,105 @@ function createOrRetry(url) {
 /* 打开链接。共存时最关键的一条：消息中心、更新页这类「不带锚点」的地址，
    如果已经开着就直接切过去，不再开第二个标签——同时装了 PICKCAT Plus / PickScribe 时，
    两边都会点开消息中心，这样最多只会有一个消息中心标签，不会开出一排重复页。
-   带 #post-<楼号> 的帖子链接每层楼是不同目标，不能复用别的楼层，直接新开 */
-function openTab(url) {
+   带 #post-<楼号> 的帖子链接也算完整目标：同一层已经开着就直接切过去，
+   不同楼层不混用，避免点开还被带到旧楼层。 */
+async function focusWindow(windowId) {
+  if (windowId == null) return;
+  try { await chrome.windows.update(windowId, { focused: true }); } catch (e) { /* 窗口没了 */ }
+}
+
+/* 在已有标签里用 location.assign 跳转：tabs.update 会把当前历史整条替换掉，
+   用户按后退就回到别的页面；走页面内跳转才会留下“上一页”。内容脚本没接通时
+   不再原地替换历史，改为新开标签，旧页留作后退目标。 */
+async function goInTab(tabId, url) {
+  if (!tabId) return false;
+  try {
+    const r = await Promise.race([
+      chrome.tabs.sendMessage(tabId, { type: 'PC_NAVIGATE', url: url }),
+      new Promise(function (_, reject) { setTimeout(function () { reject(new Error('timeout')); }, 1200); })
+    ]);
+    if (r && r.ok) return true;
+  } catch (e) { /* 内容脚本还没注入，或页面不接受消息 */ }
+  /* 内容脚本没接通时不能再用 tabs.update：那会把当前页从历史里替换掉，
+     用户按后退就回不到刚才那一页。宁可新开一个标签，旧页和历史都保留。 */
+  try {
+    await chrome.tabs.create({ url: url, active: true });
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
+async function openTab(url) {
   const target = String(url || '');
   if (!target) return;
-  const canReuse = /^https?:/i.test(target) && target.indexOf('#') < 0;
-  if (!canReuse) {
+  let u = null;
+  try { u = new URL(target); } catch (e) { u = null; }
+  /* 站外地址、扩展自己的页面：新开 */
+  if (!u || u.origin !== BASE) {
     createOrRetry(target);
     return;
   }
-  chrome.tabs.query({ url: target + '*' }).then(function (tabs) {
-    const live = (tabs || []).filter(function (t) { return t.id != null && !t.incognito; });
-    if (!live.length) return createOrRetry(target);
-    return chrome.tabs.update(live[0].id, { active: true }).catch(function () {
-      return createOrRetry(target);
+  try {
+    const tabs = await chrome.tabs.query({ url: BASE + '/*' });
+    const live = (tabs || []).filter(function (t) {
+      return t.id != null && !t.incognito && t.url;
     });
-  }).catch(function () {
+    /* 先找完全相同的地址（带 #post-2 的楼层也算），有就切过去 */
+    let hit = live.find(function (t) { return t.url === target; }) || null;
+
+    /* 消息中心只留一个标签：已经开在别的分类，也要把它改到这次该停的分类 */
+    if (!hit && u.pathname === '/notifications') {
+      hit = live.find(function (t) {
+        try { return new URL(t.url).pathname === '/notifications'; } catch (e) { return false; }
+      }) || null;
+    }
+
+    if (hit) {
+      if (hit.url !== target) {
+        try { await chrome.tabs.update(hit.id, { active: true }); await goInTab(hit.id, target); }
+        catch (e) { await createOrRetry(target); return; }
+      } else {
+        try { await chrome.tabs.update(hit.id, { active: true }); } catch (e) { /* 标签没了 */ }
+      }
+      await focusWindow(hit.windowId);
+      return;
+    }
+
+    /* 没有这个地址时，优先在当前正在看的 Pickcat 标签里打开：
+       这样浏览器后退能回到刚才那一页，而不是新开一个空白标签回不去。
+       如果当前标签不是站内，再新开。 */
+    let act = (await chrome.tabs.query({ active: true, lastFocusedWindow: true }))[0];
+    let actUrl = null;
+    if (act && act.id != null && act.url && !act.incognito) {
+      try { actUrl = new URL(act.url); } catch (e) { actUrl = null; }
+    }
+    /* 多窗口/无头环境里 lastFocusedWindow 可能指到一个没有地址的标签，
+       退一步在所有活动标签里找正在看的 Pickcat 页 */
+    if (!actUrl || actUrl.origin !== BASE) {
+      const more = await chrome.tabs.query({ active: true });
+      const pc = (more || []).find(function (t) {
+        if (!t || t.id == null || t.incognito || !t.url) return false;
+        try { return new URL(t.url).origin === BASE; } catch (e) { return false; }
+      });
+      if (pc) {
+        act = pc;
+        try { actUrl = new URL(pc.url); } catch (e) { actUrl = null; }
+      }
+    }
+    if (actUrl && actUrl.origin === BASE) {
+      try {
+        await chrome.tabs.update(act.id, { active: true });
+        await goInTab(act.id, target);
+        await focusWindow(act.windowId);
+        return;
+      } catch (e) { /* 落到新开 */ }
+    }
+    await createOrRetry(target);
+  } catch (e) {
     /* 查询本身失败（比如没有读标签地址的权限）就老实开新的 */
     createOrRetry(target);
-  });
+  }
 }
 
 function clampMin(v) {
@@ -134,6 +325,17 @@ function clampMin(v) {
   if (n < 0.5) n = 0.5;
   if (n > 60) n = 60;
   return n;
+}
+
+/* 手改的 JSON 里可能写 "false" 这种字符串，不能一律当 truthy */
+function asBool(v, dflt) {
+  if (v === undefined || v === null) return dflt;
+  if (typeof v === 'string') {
+    const t = v.trim().toLowerCase();
+    if (t === 'false' || t === '0' || t === 'off' || t === 'no' || t === '') return false;
+    if (t === 'true' || t === '1' || t === 'on' || t === 'yes') return true;
+  }
+  return !!v;
 }
 
 /* ---------- 版本比较 ---------- */
@@ -175,12 +377,57 @@ async function readJsonSafe(url, ms) {
       signal: ctl ? ctl.signal : undefined
     });
     if (!res.ok) return null;
-    return await res.json();
+    return await readBodyTimeout(res.json(), ms || 8000);
   } catch (e) {
     return null;
   } finally {
     if (timer) clearTimeout(timer);
   }
+}
+
+/* 带超时的普通请求：后台检查不能无限等一个半死的连接，
+   否则 pollRunning 会一直挂在 true，后面的检查全被跳过 */
+function fetchTimeout(url, opts, ms) {
+  const ctl = typeof AbortController === 'function' ? new AbortController() : null;
+  const o = Object.assign({}, opts || {});
+  let timer = 0;
+  if (ctl) {
+    o.signal = ctl.signal;
+    timer = setTimeout(function () { try { ctl.abort(); } catch (e) { } }, Number(ms) > 0 ? Number(ms) : 12000);
+  }
+  return fetch(url, o).then(function (res) {
+    if (timer) clearTimeout(timer);
+    return res;
+  }, function (err) {
+    if (timer) clearTimeout(timer);
+    throw err;
+  });
+}
+
+/* 响应头回来不等于内容回来了：res.json() / res.blob() 还要读 body，
+   半死的连接可以卡在这一步。给 body 也加一道超时，避免 poll 永远不结束。 */
+function readBodyTimeout(promise, ms) {
+  return Promise.race([
+    Promise.resolve(promise),
+    sleep(Number(ms) > 0 ? Number(ms) : 8000).then(function () {
+      throw new Error('读取响应超时');
+    })
+  ]);
+}
+
+/* Release 里挑扩展包；名字固定是 pickcat-notify.zip，找不到时才退到任意 zip */
+function releaseAsset(rel) {
+  const list = Array.isArray(rel && rel.assets) ? rel.assets : [];
+  const a = list.find(function (x) { return x && /^pickcat-notify\.zip$/i.test(x.name); })
+    || list.find(function (x) { return x && /\.zip$/i.test(x.name); })
+    || null;
+  if (!a) return null;
+  return {
+    name: a.name,
+    url: a.browser_download_url || '',
+    size: Number(a.size) || 0,
+    digest: String(a.digest || '').toLowerCase()
+  };
 }
 
 /* 取远端最新版本：先问 Releases（能同时拿到 tag 与下载页），再退回镜像里的 manifest */
@@ -194,7 +441,8 @@ async function fetchLatestVersion() {
         return {
           version: ver,
           tag: list[0].tag_name,
-          url: list[0].html_url || releaseUrl(list[0].tag_name)
+          url: list[0].html_url || releaseUrl(list[0].tag_name),
+          asset: releaseAsset(list[0])
         };
       }
     }
@@ -209,7 +457,7 @@ async function fetchLatestVersion() {
     const ver = tagVersion(got[i] && got[i].version);
     if (ver && verCmp(ver, best) > 0) best = ver;
   }
-  if (best) return { version: best, tag: '', url: 'https://github.com/' + REPO + '/releases' };
+  if (best) return { version: best, tag: '', url: 'https://github.com/' + REPO + '/releases', asset: null };
   return null;
 }
 
@@ -224,6 +472,7 @@ async function checkUpdate(force) {
       local: local,
       latest: cached.version,
       url: cached.url || '',
+      asset: cached.asset || null,
       hasNew: verCmp(cached.version, local) > 0,
       cached: true,
       at: cached.at
@@ -231,21 +480,189 @@ async function checkUpdate(force) {
   }
   const r = await fetchLatestVersion();
   if (!r) {
-    return { ok: false, local: local, latest: '', url: '', hasNew: false, error: '网络不通，稍后再试' };
+    return { ok: false, local: local, latest: '', url: '', asset: null, hasNew: false, error: '网络不通，稍后再试' };
   }
   const at = Date.now();
   const patch = {};
-  patch[UPDATE_KEY] = { version: r.version, url: r.url, at: at };
+  patch[UPDATE_KEY] = { version: r.version, url: r.url, asset: r.asset || null, at: at };
   await chrome.storage.local.set(patch);
   return {
     ok: true,
     local: local,
     latest: r.version,
     url: r.url,
+    asset: r.asset || null,
     hasNew: verCmp(r.version, local) > 0,
     cached: false,
     at: at
   };
+}
+
+/* ---------- 设置页内下载更新包 ----------
+   流程：GitHub API 拿版本 + ZIP 地址 + sha256 → 各线路并发探速 →
+   选最快下载 → 本地算 SHA-256 对比 → 把校验过的字节交给设置页保存。
+   浏览器不允许扩展改写自己的安装目录，所以最后一步仍是用户在扩展管理页点「重新加载」。 */
+function emitUpdateProgress(payload) {
+  try {
+    const p = chrome.runtime.sendMessage(Object.assign({ type: 'PC_UPDATE_PROGRESS', at: Date.now() }, payload || {}));
+    if (p && typeof p.catch === 'function') p.catch(function () { });
+  } catch (e) { /* 设置页已经关了 */ }
+}
+
+/* 只请求第一个字节，测的是响应头到达时间；有的镜像忽略 Range 会回 200，取消 body 即可 */
+async function probeUpdateMirror(mirror, asset, ms) {
+  const ctl = typeof AbortController === 'function' ? new AbortController() : null;
+  const timer = ctl ? setTimeout(function () { try { ctl.abort(); } catch (e) { } }, Number(ms) || 6000) : 0;
+  const started = Date.now();
+  try {
+    const res = await fetch(mirror.prefix + asset.url, {
+      cache: 'no-store',
+      credentials: 'omit',
+      headers: { range: 'bytes=0-0' },
+      signal: ctl ? ctl.signal : undefined
+    });
+    if (!res.ok && res.status !== 206) throw new Error('HTTP ' + res.status);
+    try { if (res.body) await res.body.cancel(); } catch (e) { }
+    return { mirror: mirror, ms: Date.now() - started, ok: true };
+  } catch (e) {
+    return { mirror: mirror, ms: 0, ok: false, error: String((e && e.message) || e) };
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+async function downloadUpdateFromMirror(mirror, asset, onProgress) {
+  const ctl = typeof AbortController === 'function' ? new AbortController() : null;
+  const timer = ctl ? setTimeout(function () { try { ctl.abort(); } catch (e) { } }, 120000) : 0;
+  try {
+    const res = await fetch(mirror.prefix + asset.url, {
+      cache: 'no-store',
+      credentials: 'omit',
+      signal: ctl ? ctl.signal : undefined
+    });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const total = Number(res.headers.get('content-length')) || Number(asset.size) || 0;
+    if (!res.body) {
+      const buf = await res.arrayBuffer();
+      onProgress({ phase: 'verify', received: buf.byteLength, total: total || buf.byteLength, percent: 100 });
+      return { buffer: buf, bytes: buf.byteLength };
+    }
+    const reader = res.body.getReader();
+    const chunks = [];
+    let received = 0;
+    let last = 0;
+    while (true) {
+      const step = await reader.read();
+      if (step.done) break;
+      if (!step.value || !step.value.length) continue;
+      chunks.push(step.value);
+      received += step.value.length;
+      const now = Date.now();
+      if (now - last > 90) {
+        last = now;
+        onProgress({
+          phase: 'download',
+          received: received,
+          total: total,
+          percent: total ? Math.min(99, Math.round(received / total * 100)) : null
+        });
+      }
+    }
+    const out = new Uint8Array(received);
+    let offset = 0;
+    for (let i = 0; i < chunks.length; i++) {
+      out.set(chunks[i], offset);
+      offset += chunks[i].length;
+    }
+    onProgress({ phase: 'verify', received: received, total: total || received, percent: 100 });
+    return { buffer: out.buffer, bytes: received };
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+async function sha256Hex(buffer) {
+  const hash = await crypto.subtle.digest('SHA-256', buffer);
+  const bytes = new Uint8Array(hash);
+  let out = '';
+  for (let i = 0; i < bytes.length; i++) out += bytes[i].toString(16).padStart(2, '0');
+  return out;
+}
+
+function bufferToBase64(buffer) {
+  const bytes = new Uint8Array(buffer);
+  let binary = '';
+  const step = 0x8000;
+  for (let i = 0; i < bytes.length; i += step) {
+    binary += String.fromCharCode.apply(null, bytes.subarray(i, i + step));
+  }
+  return btoa(binary);
+}
+
+async function downloadUpdatePackage() {
+  const rel = await fetchLatestVersion();
+  if (!rel) return { ok: false, error: '网络不通，拿不到 Release 信息' };
+  const asset = rel.asset;
+  if (!asset || !asset.url) return { ok: false, error: '这个 Release 没有扩展 ZIP，去 Release 页手动下载' };
+  const expected = String(asset.digest || '').replace(/^sha256:/i, '').toLowerCase();
+  if (!/^[a-f0-9]{64}$/.test(expected)) {
+    return { ok: false, error: 'Release 没有提供 SHA-256 摘要，无法校验，去 Release 页手动下载' };
+  }
+
+  emitUpdateProgress({ phase: 'probe', message: '正在测试下载线路…' });
+  const probes = await Promise.all(UPDATE_MIRRORS.map(function (m) {
+    return probeUpdateMirror(m, asset, 4200);
+  }));
+  const good = probes.filter(function (p) { return p.ok; }).sort(function (a, b) { return a.ms - b.ms; });
+  emitUpdateProgress({
+    phase: 'probed',
+    channels: probes.map(function (p) {
+      return { name: p.mirror.name, ok: p.ok, ms: p.ms };
+    }),
+    message: good.length ? ('最快线路：' + good[0].mirror.name + '（' + good[0].ms + ' ms，共测 ' + UPDATE_MIRRORS.length + ' 条）') : '线路都没探通'
+  });
+  if (!good.length) {
+    return { ok: false, error: '所有下载线路都探不通；可以稍后重试，或去 Release 页手动下载' };
+  }
+
+  const failed = [];
+  for (let i = 0; i < good.length; i++) {
+    const mirror = good[i].mirror;
+    emitUpdateProgress({ phase: 'channel', channel: mirror.name, message: '正在从 ' + mirror.name + ' 下载…' });
+    try {
+      const got = await downloadUpdateFromMirror(mirror, asset, function (p) {
+        emitUpdateProgress(Object.assign({ channel: mirror.name }, p));
+      });
+      const actual = await sha256Hex(got.buffer);
+      if (actual !== expected) {
+        throw new Error('SHA-256 不匹配');
+      }
+      return {
+        ok: true,
+        version: rel.version,
+        filename: 'pickcat-notify-V' + rel.version + '.zip',
+        channel: mirror.name,
+        bytes: got.bytes,
+        digest: 'sha256:' + actual,
+        base64: bufferToBase64(got.buffer)
+      };
+    } catch (e) {
+      failed.push(mirror.name + '：' + String((e && e.message) || e));
+      emitUpdateProgress({ phase: 'fallback', channel: mirror.name, message: mirror.name + ' 失败，换下一条线路…' });
+    }
+  }
+  return { ok: false, error: '下载没有完成：' + failed.join('；') };
+}
+
+async function openExtensionsPage() {
+  const edge = /Edg\//i.test(navigator.userAgent || '');
+  const url = edge ? 'edge://extensions/' : 'chrome://extensions/';
+  try {
+    await chrome.tabs.create({ url: url, active: true });
+    return { ok: true, url: url };
+  } catch (e) {
+    return { ok: false, error: '浏览器不允许直接打开扩展页，请手动打开 ' + url };
+  }
 }
 
 /* ---------- 通知记账 ---------- */
@@ -264,6 +681,21 @@ async function saveNoteState(s) {
   const patch = {};
   patch[NOTE_STATE_KEY] = s;
   await chrome.storage.local.set(patch);
+}
+
+/* 记账时重新读一遍最新状态：showItemNote / showSummary / 追更可能刚把 pending 写进去，
+   不能拿检查开始时的旧对象整块回写，否则点通知的直达链接会被抹掉 */
+async function commitSeen(items, skipIds) {
+  const latest = await noteState();
+  const skip = {};
+  (Array.isArray(skipIds) ? skipIds : []).forEach(function (id) { if (id) skip[String(id)] = 1; });
+  const keep = (Array.isArray(items) ? items : []).filter(function (it) {
+    return !(it && it.id && skip[String(it.id)]);
+  });
+  latest.seen = mergeSeen(latest.seen, keep);
+  latest.seeded = true;
+  await saveNoteState(prunePending(latest));
+  return latest;
 }
 
 /* pending 只留最近 60 条，避免越攒越多 */
@@ -309,7 +741,15 @@ function mergeSeen(seen, items) {
 async function ensureAlarm() {
   const c = await cfg();
   await chrome.alarms.clear('pickcat-tick');
+  await chrome.alarms.clear('pickcat-follow');
   if (!c.enabled) return;
+  /* 追更单独一条闹钟：10 分钟一次，跟消息检查的快慢分开，
+     免得为了追更把消息接口拉得太频 */
+  if (Array.isArray(c.followTopics) && c.followTopics.length) {
+    try {
+      await chrome.alarms.create('pickcat-follow', { periodInMinutes: 10, delayInMinutes: 2 });
+    } catch (e) { /* 建不起来就算了，下一轮再试 */ }
+  }
   const m = clampMin(c.intervalMin);
   try {
     await chrome.alarms.create('pickcat-tick', {
@@ -351,14 +791,14 @@ async function startTicker() {
 /* ---------- 读未读数 ---------- */
 
 async function directFetch(url) {
-  const res = await fetch(url, {
+  const res = await fetchTimeout(url, {
     credentials: 'include',
     headers: { accept: 'application/json' },
     cache: 'no-store'
-  });
+  }, 12000);
   if (!res.ok) return { ok: false, status: res.status };
   let json = null;
-  try { json = await res.json(); } catch (e) { return { ok: false, status: res.status, bad: true }; }
+  try { json = await readBodyTimeout(res.json(), 8000); } catch (e) { return { ok: false, status: res.status, bad: true }; }
   return { ok: true, data: json };
 }
 
@@ -369,105 +809,60 @@ function describeError(status, fallback) {
   return fallback || '读取失败';
 }
 
-/* 找「已经开着」的 Pickcat 页面。你自己开着的页面优先用，绝不新建 */
+/* 找「已经开着」的 Pickcat 页面。你自己开着的页面优先用，绝不新建；
+   旧版留下的后台兜底标签不算，读之前先把它排除掉 */
 async function findOpenPickcatTab() {
+  const stored = await chrome.storage.local.get(['helperTabId']);
+  const helperTabId = stored.helperTabId != null ? stored.helperTabId : null;
   const tabs = await chrome.tabs.query({ url: BASE + '/*' });
-  const live = tabs.filter(function (t) { return t.id != null && !t.incognito; });
+  const live = tabs.filter(function (t) {
+    return t.id != null && !t.incognito && t.id !== helperTabId;
+  });
   if (!live.length) return null;
-  const stored = await chrome.storage.local.get(['helperWindowId', 'helperTabId']);
-  if (stored.helperTabId != null) {
-    const hitTab = live.find(function (t) { return t.id === stored.helperTabId; });
-    if (hitTab) return hitTab.id;
-  }
-  if (stored.helperWindowId != null) {
-    const hit = live.find(function (t) { return t.windowId === stored.helperWindowId; });
-    if (hit) return hit.id;
-  }
   return live[0].id;
 }
 
-/* 关掉兜底后台页（窗口 + 标签），清掉记录；找不到也不报错。
-   兜底页重建前先调它，避免旧的没响应的隐藏窗口/标签一直堆积 */
+/* 关掉旧版可能留下的后台页（窗口 + 标签），清掉记录；找不到也不报错。
+   现在读取不再建后台页，这里只在升级/启动时做一次清理 */
 async function closeHelper() {
   const got = await chrome.storage.local.get(['helperWindowId', 'helperTabId']);
   if (got.helperWindowId != null) {
-    try { await chrome.windows.remove(got.helperWindowId); } catch (e) { /* 已关闭 */ }
+    try {
+      /* 只关「整个窗口都是 Pickcat」的 popup，别误关用户后来改成别的网页的窗口 */
+      const win = await chrome.windows.get(got.helperWindowId, { populate: true });
+      const tabs = (win && win.tabs) || [];
+      const onlyPickcat = tabs.length > 0 && tabs.every(function (t) {
+        return String(t.url || '').indexOf(BASE) === 0;
+      });
+      if (win && win.type === 'popup' && onlyPickcat) {
+        await chrome.windows.remove(got.helperWindowId);
+      }
+    } catch (e) { /* 已关闭 */ }
   }
   if (got.helperTabId != null) {
-    try { await chrome.tabs.remove(got.helperTabId); } catch (e) { /* 已关闭 */ }
+    try {
+      const tab = await chrome.tabs.get(got.helperTabId);
+      if (tab && String(tab.url || '').indexOf(BASE) === 0) await chrome.tabs.remove(got.helperTabId);
+    } catch (e) { /* 已关闭 */ }
   }
   await chrome.storage.local.set({ helperWindowId: null, helperTabId: null });
 }
 
-async function waitTabLoaded(tabId, timeout) {
-  const until = Date.now() + (timeout || 12000);
-  while (Date.now() < until) {
-    try {
-      const t = await chrome.tabs.get(tabId);
-      if (t && t.status === 'complete') return true;
-    } catch (e) { return false; }
-    await sleep(600);
-  }
-  return false;
-}
-
-/* 直连也读不到时才用的兜底：开一个最小化的独立小窗（不进标签栏、不抢焦点），之后一直复用 */
-async function createHiddenPage() {
-  /* 先清掉上一次没响应的兜底页，避免隐藏窗口/标签堆积占内存 */
-  await closeHelper();
-  let lastErr = '';
-  let win = null;
-  /* 窗口刚启动时可能抢不到当前窗口，小窗创建失败就等一下重试一次 */
-  for (let attempt = 0; attempt < 2 && !win; attempt++) {
-    try {
-      win = await chrome.windows.create({ url: BASE + '/', type: 'popup', width: 420, height: 320, focused: false });
-    } catch (e) {
-      lastErr = (e && e.message) || String(e);
-      if (attempt === 0) await sleep(1000);
-    }
-  }
-  if (win && win.tabs && win.tabs[0] && win.tabs[0].id != null) {
-    const tabId = win.tabs[0].id;
-    await chrome.storage.local.set({ helperWindowId: win.id != null ? win.id : null, helperTabId: tabId });
-    await waitTabLoaded(tabId, 12000);
-    /* 页面加载期间浏览器会把最小化还原，加载完再收起来，连压三次防它回弹 */
-    for (let i = 0; i < 3; i++) {
-      if (win.id != null) {
-        try { await chrome.windows.update(win.id, { state: 'minimized', focused: false }); } catch (e) { /* 忽略 */ }
-      }
-      await sleep(600);
-    }
-    return tabId;
-  }
-  if (!lastErr) lastErr = '窗口没建出来';
-  /* 老浏览器建不出独立小窗时，退一步用不抢焦点的后台标签页；同样重试一次 */
-  let tab = null;
-  for (let attempt = 0; attempt < 2 && !tab; attempt++) {
-    try {
-      tab = await chrome.tabs.create({ url: BASE + '/', active: false });
-    } catch (e2) {
-      lastErr = lastErr + ' / ' + ((e2 && e2.message) || String(e2));
-      if (attempt === 0) await sleep(1000);
-    }
-  }
-  if (tab) {
-    await chrome.storage.local.set({ helperWindowId: null, helperTabId: tab.id });
-    await waitTabLoaded(tab.id, 12000);
-    return tab.id;
-  }
-  throw new Error('打不开后台页面：' + lastErr);
+function messageTimeout(promise, ms) {
+  return Promise.race([
+    Promise.resolve(promise).catch(function () { return null; }),
+    sleep(ms).then(function () { return null; })
+  ]);
 }
 
 async function sendToTab(tabId, msg) {
   if (tabId == null) return null;
   for (let i = 0; i < 5; i++) {
-    try {
-      const resp = await chrome.tabs.sendMessage(tabId, msg);
-      if (resp) return resp;
-    } catch (e) {
-      /* 页面脚本还没就绪 */
-    }
-    await sleep(800);
+    /* 站点接口偶尔会卡住，内容脚本不回话时不能让整个 poll 永远挂在 true；
+       每次最多等 1.2 秒，五次都不回就当这个页面没响应。 */
+    const resp = await messageTimeout(chrome.tabs.sendMessage(tabId, msg), 1200);
+    if (resp) return resp;
+    await sleep(200);
   }
   return null;
 }
@@ -477,21 +872,6 @@ async function readFromTab(tabId, via) {
   if (!resp) throw new Error('这个页面没响应（可能还没加载完）');
   if (!resp.ok) throw new Error(describeError(resp.status, resp.error));
   return { count: Number(resp.count) || 0, items: resp.items || [], via: via };
-}
-
-async function readByHelper() {
-  let tabId = await findOpenPickcatTab();
-  if (tabId == null) tabId = await createHiddenPage();
-  let resp = await sendToTab(tabId, { type: 'PC_READ_UNREAD' });
-  if (!resp) {
-    /* 旧兜底页没响应：先关掉它再重建，不叠第二个隐藏页 */
-    await closeHelper();
-    tabId = await createHiddenPage();
-    resp = await sendToTab(tabId, { type: 'PC_READ_UNREAD' });
-  }
-  if (!resp) throw new Error('后台页面没响应（页面可能没加载出来）');
-  if (!resp.ok) throw new Error(describeError(resp.status, resp.error));
-  return { count: Number(resp.count) || 0, items: resp.items || [], via: 'window' };
 }
 
 async function readDirect() {
@@ -505,22 +885,13 @@ async function readDirect() {
 }
 
 /* 读取顺序：
-   智能 = 已开着的 Pickcat 页面 → 直连（什么都不开）→ 兜底后台页（最小化小窗）→ 还不行就报错
-   自定义 = 按你勾选的顺序依次试，全勾上就等于智能
+   智能 = 已开着的 Pickcat 页面 → 直连（什么都不开）→ 还不行就报错
+   自定义 = 按你勾选的顺序依次试，两项都勾就等于智能
    只读已开页面 = 只读你自己开的那个页面，一个都不新建
-   只直连 = 一个页面都不开
-   后台页 = 直接用（或第一次建一个）最小化后台页 */
+   只直连 = 一个页面都不开，不碰后台窗口 */
 function modeChain(c) {
-  const all = ['page', 'direct', 'window'];
-  if (c && c.mode === 'custom' && Array.isArray(c.chain)) {
-    const picked = c.chain.filter(function (s) { return all.indexOf(s) >= 0; });
-    if (picked.length === 3) return all;
-    if (picked.length) return picked;
-  }
-  if (c && c.mode === 'page') return ['page'];
-  if (c && c.mode === 'direct') return ['direct'];
-  if (c && c.mode === 'window') return ['window'];
-  return all;
+  const m = cleanReadMode(c);
+  return m.chain;
 }
 
 async function readUnread() {
@@ -546,14 +917,6 @@ async function readUnread() {
     if (step === 'direct') {
       try {
         return await readDirect();
-      } catch (e) {
-        lastErr = e;
-        continue;
-      }
-    }
-    if (step === 'window') {
-      try {
-        return await readByHelper();
       } catch (e) {
         lastErr = e;
         continue;
@@ -687,9 +1050,9 @@ async function avatarDataUrl(url) {
   if (!url || !/^https?:\/\//i.test(url)) return '';
   if (avatarCache[url]) return avatarCache[url];
   try {
-    const res = await fetch(url, { credentials: 'include', cache: 'force-cache' });
+    const res = await fetchTimeout(url, { credentials: 'include', cache: 'force-cache' }, 8000);
     if (!res.ok) return '';
-    const blob = await res.blob();
+    const blob = await readBodyTimeout(res.blob(), 8000);
     const data = await readBlobAsDataUrl(blob);
     if (data) avatarCache[url] = data;
     return data;
@@ -793,37 +1156,6 @@ function linkFor(i) {
   return BASE + '/notifications';
 }
 
-/* 通知文案：固定写成「谁 + 做了什么 + 涉及什么内容」，不说空话 */
-function noteText(count, items, delta, max) {
-  const list = arrangeItems(items);
-  const unread = list.filter(function (i) { return !i.read; });
-  const use = (unread.length ? unread : list).slice(0, Math.max(1, Number(max) || 3));
-
-  if (!use.length) {
-    return { title: 'pickcat 有新消息', message: '你现在有 ' + count + ' 条未读' };
-  }
-
-  if (use.length === 1) {
-    const one = use[0];
-    const who = one.actor || '有人';
-    const title = who + ' ' + one.action;
-    const topic = topicLine(one);
-    const message = topic
-      ? topic
-      : (count > 1 ? '你现在有 ' + count + ' 条未读，点开消息中心看详情' : '点开消息中心看详情');
-    return { title: title, message: message };
-  }
-
-  let message = use.map(function (i) {
-    const who = i.actor || '有人';
-    const topic = topicLine(i);
-    return '· ' + who + ' ' + i.action + (topic ? '：' + topic : '');
-  }).join('\n');
-  if (count > use.length) message += '\n· 还有 ' + (count - use.length) + ' 条';
-
-  return { title: 'pickcat · ' + count + ' 条新消息', message: message };
-}
-
 /* 弹窗里显示的最近动态，条数跟随「通知里最多列几条」设置（1～5）
    已经点开看过的消息不再回来：用一条稳定 key 记住，下轮检查时直接滤掉 */
 function itemKey(i) {
@@ -856,65 +1188,214 @@ function recentFor(items, max, readSeen, keywords) {
   });
 }
 
-function inDnd(c) {
-  if (!c.dndEnabled) return false;
-  const now = new Date();
-  const cur = now.getHours() * 60 + now.getMinutes();
-  const toMin = function (s) {
-    const p = String(s || '').split(':');
-    const h = Number(p[0]);
-    const m = Number(p[1]);
-    if (isNaN(h) || isNaN(m)) return null;
-    return h * 60 + m;
-  };
-  const a = toMin(c.dndStart);
-  const b = toMin(c.dndEnd);
-  if (a == null || b == null || a === b) return false;
-  if (a < b) return cur >= a && cur < b;
-  return cur >= a || cur < b;
+const DND_ALL_DAYS = [0, 1, 2, 3, 4, 5, 6];
+
+function dndToMin(s) {
+  const p = String(s || '').split(':');
+  const h = Number(p[0]);
+  const m = Number(p[1]);
+  if (!isFinite(h) || !isFinite(m) || h < 0 || h > 23 || m < 0 || m > 59) return null;
+  return h * 60 + m;
 }
 
-/* 通知数量封顶：老浏览器里通知堆多了也占资源，只留最近 5 条 */
+/* 把配置里的多段整理成可判定的区间；旧版单段配置在这里被迁移成「每天一段」 */
+function dndSegmentsOf(c) {
+  const out = [];
+  const list = Array.isArray(c && c.dndSegments) ? c.dndSegments : null;
+  if (list) {
+    list.forEach(function (seg) {
+      if (!seg || seg.on === false) return;
+      const a = dndToMin(seg.start);
+      const b = dndToMin(seg.end);
+      if (a == null || b == null) return;
+      let days = Array.isArray(seg.days) ? seg.days.filter(function (d) { return d >= 0 && d <= 6; }) : [];
+      if (!days.length) days = DND_ALL_DAYS.slice();
+      out.push({ a: a, b: b, days: days });
+    });
+    return out;
+  }
+  const a = dndToMin(c.dndStart);
+  const b = dndToMin(c.dndEnd);
+  if (a != null && b != null) out.push({ a: a, b: b, days: DND_ALL_DAYS.slice() });
+  return out;
+}
+
+/* 免打扰区段内，只有这些类型还能弹；空数组表示一条都不放 */
+function dndAllows(raw, types) {
+  if (!Array.isArray(types) || !types.length) return false;
+  const flags = { mention: false, reply: false, like: false, follow: false, system: false };
+  types.forEach(function (t) {
+    if (t in flags) flags[t] = true;
+  });
+  return filterByTypes([raw], flags).length > 0;
+}
+
+/* 跨午夜的段按「开始那天」算：22:30 → 07:00 记在周一，周二 01:00 仍算周一那段的尾巴 */
+function inDnd(c) {
+  if (!c || !c.dndEnabled) return false;
+  const segs = dndSegmentsOf(c);
+  if (!segs.length) return false;
+  const now = new Date();
+  const cur = now.getHours() * 60 + now.getMinutes();
+  const today = now.getDay();
+  const yest = (today + 6) % 7;
+  return segs.some(function (s) {
+    if (s.a === s.b) return s.days.indexOf(today) >= 0;              /* 起止相同 = 全天 */
+    if (s.a < s.b) return s.days.indexOf(today) >= 0 && cur >= s.a && cur < s.b;
+    if (cur >= s.a) return s.days.indexOf(today) >= 0;               /* 今天这段刚开始 */
+    if (cur < s.b) return s.days.indexOf(yest) >= 0;                 /* 昨天那段的尾巴 */
+    return false;
+  });
+}
+
+/* 通知数量封顶：老浏览器里通知堆多了也占资源，只留最近 5 条。
+   Chrome 的 getAll() 返回顺序没有保证，不能拿它的 key 顺序当新旧顺序；
+   自己记一条创建顺序，超了先清最早的那条。 */
+const NOTE_ORDER_KEY = 'notifyOrder';
+
+async function rememberNote(id) {
+  if (!id) return;
+  try {
+    const got = await chrome.storage.local.get(NOTE_ORDER_KEY);
+    let order = Array.isArray(got[NOTE_ORDER_KEY]) ? got[NOTE_ORDER_KEY] : [];
+    order = order.filter(function (x) { return x !== id; });
+    order.push(id);
+    if (order.length > 20) order = order.slice(-20);
+    await chrome.storage.local.set({ [NOTE_ORDER_KEY]: order });
+  } catch (e) { /* 记录失败不影响通知 */ }
+}
+
 async function capNotifications() {
   try {
     const all = await chrome.notifications.getAll();
-    const ids = Object.keys(all || {}).filter(function (id) { return id.indexOf('pickcat-') === 0; });
+    let ids = Object.keys(all || {}).filter(function (id) { return id.indexOf('pickcat-') === 0; });
+    const got = await chrome.storage.local.get(NOTE_ORDER_KEY);
+    let order = Array.isArray(got[NOTE_ORDER_KEY]) ? got[NOTE_ORDER_KEY] : [];
+    order = order.filter(function (id) { return ids.indexOf(id) >= 0; });
     while (ids.length > 5) {
-      const old = ids.shift();
+      const old = order.find(function (id) { return ids.indexOf(id) >= 0; }) || ids[0];
       try { await chrome.notifications.clear(old); } catch (e) { /* 忽略 */ }
+      ids = ids.filter(function (id) { return id !== old; });
+      order = order.filter(function (id) { return id !== old; });
     }
+    await chrome.storage.local.set({ [NOTE_ORDER_KEY]: order });
   } catch (e) { /* 不支持 getAll 时忽略 */ }
+}
+
+/* ---------- 推送到手机 ----------
+   不搭服务，只往你自己填的那个地址发一下。三种常见服务各按自家格式发：
+   ntfy（POST + Title/Click 头）、Bark（路径里带标题正文）、Server酱（query 里带），
+   其它地址按最通用的 title/text/url 三个 query 发。发失败只记一笔，不影响弹通知。 */
+async function pushOut(c, title, message, link) {
+  if (!c || !c.pushOn) return { ok: false, error: 'off' };
+  const raw = String(c.pushUrl || '').trim();
+  if (!/^https?:\/\//i.test(raw)) return { ok: false, error: 'no-url' };
+  let u;
+  try { u = new URL(raw); } catch (e) { return { ok: false, error: 'bad-url' }; }
+  try {
+    let res;
+    const host = u.hostname.toLowerCase();
+    if (host.indexOf('ntfy') >= 0) {
+      /* ntfy 的旧写法把标题塞进 HTTP 头，标题一带中文就报「String contains non
+         ISO-8859-1 code point」——通知标题几乎全是中文，等于一条都发不出去。
+         改用官方的 JSON 发布：POST 到站点根，topic 写在 body 里，全 UTF-8 */
+      const topic = decodeURIComponent((u.pathname || '').replace(/^\/+/, '').split('/')[0] || 'pickcat');
+      res = await fetchTimeout(u.origin, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ topic: topic, title: title, message: message, click: link })
+      }, 10000);
+    } else if (host.indexOf('day.app') >= 0) {
+      const base = u.toString().replace(/\/+$/, '');
+      res = await fetchTimeout(base + '/' + encodeURIComponent(title) + '/' + encodeURIComponent(message) + '?url=' + encodeURIComponent(link), {}, 10000);
+    } else if (host.indexOf('ftqq') >= 0 || host.indexOf('sctapi') >= 0) {
+      const base = u.toString().replace(/\/+$/, '');
+      res = await fetchTimeout(base + '?title=' + encodeURIComponent(title) + '&desp=' + encodeURIComponent(message + '\n\n' + link), {}, 10000);
+    } else {
+      const sep = u.toString().indexOf('?') >= 0 ? '&' : '?';
+      res = await fetchTimeout(u.toString() + sep + 'title=' + encodeURIComponent(title) + '&text=' + encodeURIComponent(message) + '&url=' + encodeURIComponent(link), {}, 10000);
+    }
+    if (res && res.ok === false) return { ok: false, error: 'HTTP ' + res.status };
+    return { ok: true };
+  } catch (e) {
+    /* 第三方不通就算了，别把通知本身拖下水 */
+    return { ok: false, error: String((e && e.message) || e) };
+  }
+}
+
+/* 页面内轻提示：逐页发给已经注入 content script 的 Pickcat 标签。
+   不能从后台用 chrome.runtime.sendMessage 广播——那个方向到不了内容脚本，
+   真实新消息会一条提示都不出来；设置页的“试一下”一直走的是 tabs.sendMessage，
+   所以测试能亮、真消息不亮。这里跟测试按钮用同一条通道。 */
+async function toastOut(c, title, message, link) {
+  if (!c || !c.toast) return 0;
+  try {
+    const tabs = await chrome.tabs.query({ url: BASE + '/*' });
+    let n = 0;
+    for (let i = 0; i < tabs.length; i++) {
+      const tabId = tabs[i].id;
+      if (tabId == null) continue;
+      const r = await messageTimeout(
+        chrome.tabs.sendMessage(tabId, {
+          type: 'PC_TOAST', title: title, text: message, url: link, at: Date.now()
+        }).catch(function () { return null; }),
+        1200
+      );
+      /* shown=false 表示页面开着但人没在看（旧版内容脚本不回 shown，按已显示算） */
+      if (r && r.shown !== false) n++;
+    }
+    return n;
+  } catch (e) {
+    return 0;
+  }
 }
 
 /* 一条新消息单独弹一条通知：谁 + 做了什么 + 哪条帖子第几楼。
    通知 id 用消息自己的 id（稳定），同一条消息不会重复弹；
    跳转链接写进 storage 的 pending，后台被回收后点击仍然能直达 */
+/* 建系统通知：失败时用扩展自己的图标再试一次，别让头像地址或系统通知设置把整条提醒吞掉 */
+async function createNote(id, opts) {
+  try {
+    await chrome.notifications.create(id, opts);
+    return true;
+  } catch (e) {
+    try {
+      await chrome.notifications.create(id, Object.assign({}, opts, {
+        iconUrl: chrome.runtime.getURL(ICON_PATH)
+      }));
+      return true;
+    } catch (e2) {
+      return false;
+    }
+  }
+}
+
 async function showItemNote(raw, watch) {
   const c = await cfg();
   const one = normalizeItem(raw);
   if (!one) return null;
   /* 直接拼单条文案：normalizeItem 已经把「谁 + 做了啥 + 哪条」拆好了，
      再走 noteText 会被二次 normalize 丢掉字段 */
-  const head = (one.actor || '有人') + ' ' + (one.action || '有新消息');
+  const head = (one.actor || '站点') + ' ' + (one.action || '有新消息');
   /* 命中关注关键词的那条在标题上打个记号，一眼就知道不是普通推送 */
   const title = watch ? '关注提醒 · ' + head : head;
-  const message = topicLine(one) || '点开消息中心看详情';
+  const message = one.category === 'follow'
+    ? '点开看对方主页'
+    : (topicLine(one) || '点开消息中心看详情');
 
-  /* 图标用发送者头像：先抓成 data URL（绕开站点 CORP 跨源限制），抓不到再退远程地址，最后回退扩展图标 */
-  let iconUrl = chrome.runtime.getURL(ICON_PATH);
-  if (one.avatar) {
-    const data = await avatarDataUrl(one.avatar);
-    if (data) iconUrl = data;
-    else if (/^https?:\/\//i.test(one.avatar)) iconUrl = one.avatar;
-  }
+  /* 系统通知的图标位很小，头像的留白和长宽比各不相同，放进通知栏就会有的很大、
+     有的很小。统一用扩展自己的方形图标，用户一眼看到的是同一条提醒。 */
+  const iconUrl = chrome.runtime.getURL(ICON_PATH);
 
   const nid = NOTE_PREFIX + String(raw.id || Date.now());
   const ns = await noteState();
-  ns.pending[nid] = { url: linkFor(one), at: Date.now() };
+  /* 落点按设置走：默认直达那一楼；选了消息中心就按这条消息的类型停到对应那一栏 */
+  const link = c.notifyTarget === 'center' ? centerUrl(tabForType(one.type)) : linkFor(one);
+  ns.pending[nid] = { url: link, at: Date.now() };
   await saveNoteState(prunePending(ns));
 
   await capNotifications();
-  chrome.notifications.create(nid, {
+  const ok = await createNote(nid, {
     type: 'basic',
     iconUrl: iconUrl,
     title: title,
@@ -923,6 +1404,21 @@ async function showItemNote(raw, watch) {
     silent: !c.sound,
     priority: 2
   });
+  if (!ok) {
+    /* 系统通知没建出来：把刚写的 pending 撤掉，并让调用方不要把这条记成已见，
+       下一轮还能重试；否则这条消息会永久静音。 */
+    const latest = await noteState();
+    delete latest.pending[nid];
+    await saveNoteState(prunePending(latest));
+    return null;
+  }
+  await rememberNote(nid);
+  await capNotifications();
+
+  /* 同时推一份到手机、顺手在页面上走一条细条 */
+  await pushOut(c, title, message, link);
+  await toastOut(c, title, message, link);
+
   return nid;
 }
 
@@ -934,7 +1430,7 @@ async function showSummary(rest) {
   const ns = await noteState();
   ns.pending[nid] = { url: BASE + '/notifications', at: Date.now() };
   await saveNoteState(prunePending(ns));
-  chrome.notifications.create(nid, {
+  const ok = await createNote(nid, {
     type: 'basic',
     iconUrl: chrome.runtime.getURL(ICON_PATH),
     title: '还有 ' + rest + ' 条新消息',
@@ -943,6 +1439,14 @@ async function showSummary(rest) {
     silent: !c.sound,
     priority: 1
   });
+  if (!ok) {
+    const latest = await noteState();
+    delete latest.pending[nid];
+    await saveNoteState(prunePending(latest));
+    return null;
+  }
+  await rememberNote(nid);
+  await capNotifications();
   return nid;
 }
 
@@ -985,6 +1489,143 @@ async function updateBadge(count, c) {
   await chrome.action.setBadgeText({ text: has ? (count > 99 ? '99+' : String(count)) : '' });
 }
 
+/* ---------- 追更 ----------
+   手动记下的帖子，隔一会儿去看一眼有没有新楼。站点没有「订阅」接口，
+   就抓帖子页，数里面 postNumber 的个数当楼层数；数字变大就提醒一次。
+   抓不到、数不出来就当这一轮没变化，不打扰人。 */
+async function checkFollows() {
+  const c = await cfg();
+  const list = Array.isArray(c.followTopics) ? c.followTopics : [];
+  if (!list.length) return { n: 0 };
+  const got = await chrome.storage.local.get('followState');
+  const stt = (got.followState && typeof got.followState === 'object') ? got.followState : {};
+  let sent = 0;
+  const use = list.slice(0, 50);
+  for (let i = 0; i < use.length; i++) {
+    const f = use[i];
+    if (!f || !f.id) continue;
+    try {
+      /* 楼层数直接问接口：/topics/<id> 里的 replyCount 就是「除楼主外的回复数」，
+         加 1 就是总楼数。以前抓帖子页 HTML 数 "postNumber"，页面是前端渲染的，
+         根本数不到，结果永远是 0，追更一次都不会响 */
+      const res = await fetchTimeout(BASE + '/api/v1/topics/' + encodeURIComponent(f.id), { credentials: 'include' }, 10000);
+      if (!res.ok) continue;
+      const info = await readBodyTimeout(res.json(), 8000);
+      const n = (Number(info && info.replyCount) || 0) + 1;
+      const prev = Number(stt[f.id]) || 0;
+      if (!prev || n <= prev || !c.notify) {
+        stt[f.id] = n;
+        continue;
+      }
+      /* 静音名单和免打扰同样要管追更：以前这两条路完全不看设置，
+         把整段免打扰都绕过去了。这里把基线推到当前楼层，避免解禁后再补一堆旧楼。 */
+      const muted = mutedBy(c, { topicId: f.id });
+      const quiet = inDnd(c) && !dndAllows({ type: 'TOPIC_EVENT' }, c.dndAllowTypes);
+      if (muted || quiet) {
+        stt[f.id] = n;
+        continue;
+      }
+      const title = '追更 · ' + (f.title || '你追的帖子');
+      const message = '多了 ' + (n - prev) + ' 楼，点开看新回复';
+      const link = BASE + '/forum/post/' + f.id;
+      const nid = 'pickcat-follow-' + f.id + '-' + n;
+      const ns = await noteState();
+      ns.pending[nid] = { url: c.notifyTarget === 'center' ? centerUrl('system') : link, at: Date.now() };
+      await saveNoteState(prunePending(ns));
+      await capNotifications();
+      const ok = await createNote(nid, {
+        type: 'basic',
+        iconUrl: chrome.runtime.getURL(ICON_PATH),
+        title: title,
+        message: message,
+        contextMessage: 'pickcat 追更',
+        silent: !c.sound,
+        priority: 1
+      });
+      /* 系统通知没建出来就不推进基线，下一轮还会再试，不能把这波新楼吞掉 */
+      if (ok) {
+        stt[f.id] = n;
+        await rememberNote(nid);
+        await capNotifications();
+      }
+      await pushOut(c, title, message, link);
+      await toastOut(c, title, message, link);
+      sent++;
+    } catch (e) { /* 单条失败跳到下一条 */ }
+    if (i < use.length - 1) await sleep(100);
+  }
+  await chrome.storage.local.set({ followState: stt });
+  return { n: sent };
+}
+
+/* ---------- 一周小结 ----------
+   只读站点自己的通知列表，按 7 天窗口统计；翻页到「超出 7 天」或没有下一页就停。
+   最多翻 12 页（240 条），更多也不翻了——一周的量够用，免得把人接口拖慢。 */
+function itemTime(n) {
+  const raw = n && (n.createdAt || n.created_at || n.occurredAt || n.at || n.timestamp ||
+    (n.details && (n.details.createdAt || n.details.at)));
+  const t = raw ? Date.parse(raw) : NaN;
+  return isNaN(t) ? 0 : t;
+}
+/* 站点把用户名放在 details.actor.username；系统类通知本来就没有人，统一记成「站点」，
+   不再出现「有人」这种谁也不是的说法 */
+function itemActor(n) {
+  const d = (n && n.details) || {};
+  const a = (n && n.actor) || d.actor || {};
+  const name = a.username || a.name || a.displayName || n.actorName || n.actorUsername || d.actorName || '';
+  if (name) return String(name);
+  return '站点';
+}
+async function weekFetch(days, sinceArg, untilArg) {
+  const rawDays = Number(days);
+  const d = isFinite(rawDays) && rawDays > 0 ? Math.min(3650, Math.max(1, Math.round(rawDays))) : 7;
+  const until = Number(untilArg) > 0 ? Number(untilArg) : Date.now();
+  /* 自定义时间段时前端直接给 since；没给才按档位倒推。
+     一年档仍按「最近 12 个自然月」取，从当前月往前数 11 个月的第一天开始。 */
+  let since = Number(sinceArg) > 0 ? Number(sinceArg) : 0;
+  if (!since) {
+    if (d >= 365) {
+      const n = new Date(until);
+      since = new Date(n.getFullYear(), n.getMonth() - 11, 1).getTime();
+    } else {
+      since = until - d * 24 * 3600 * 1000;
+    }
+  }
+  if (since >= until) since = until - Math.max(1, d) * 24 * 3600 * 1000;
+  /* 站点一页只回 20 条，这里自己连着要几趟，界面上不提这件事。
+     页数上限给得足够宽，到顶就停，不拖接口 */
+  const spanDays = Math.max(1, Math.ceil((until - since) / (24 * 3600 * 1000)));
+  const cap = spanDays <= 1 ? 15 : spanDays <= 7 ? 25 : spanDays <= 14 ? 40 : spanDays <= 30 ? 60 : 100;
+  const items = [];
+  let cursor = '';
+  let pages = 0;
+  let partial = false;
+  while (pages < cap) {
+    pages++;
+    const u = BASE + '/api/v1/notifications?limit=20' + (cursor ? '&cursor=' + encodeURIComponent(cursor) : '');
+    const res = await fetchTimeout(u, { credentials: 'include', headers: { Accept: 'application/json' } }, 15000);
+    if (res.status === 401) throw new Error('站点说没登录：先在浏览器里登一下 Pickcat，再点上面的「重新拉一遍」');
+    if (!res.ok) throw new Error('站点接口没回数据（HTTP ' + res.status + '）');
+    const data = await readBodyTimeout(res.json(), 10000);
+    const list = Array.isArray(data.items) ? data.items : ((data.data && data.data.items) || []);
+    let old = false;
+    list.forEach(function (n) {
+      const at = itemTime(n);
+      if (!at) return;
+      /* 自定义结束时间早于现在时，比 until 新的通知先跳过，继续往旧翻 */
+      if (at > until) return;
+      if (at < since) { old = true; return; }
+      items.push({ at: at, type: String(n.type || ''), actor: itemActor(n) });
+    });
+    if (old || !list.length) break;
+    const info = data.pageInfo || (data.data && data.data.pageInfo) || {};
+    if (!info.hasNextPage || !info.nextCursor) break;
+    cursor = info.nextCursor;
+    if (pages >= cap) partial = true;
+  }
+  return { since: since, until: until, days: d, items: items, pages: pages, partial: partial };
+}
+
 /* ---------- 主流程 ---------- */
 
 /* 并发锁：闹钟、计时器、手动检查可能撞在一起，上一轮还没读完就跳过，避免叠加兜底页 */
@@ -1023,8 +1664,19 @@ async function poll() {
       const ns = await noteState();
       const kw = Array.isArray(c.keywords) ? c.keywords : [];
       /* 先按「没见过」筛，再按「类型开关，或命中了关注关键词」筛。
-         关键词是例外通道：命中就不受类型开关限制，否则「我盯着这条帖子」设了也白设 */
-      const allFresh = (c.notify && !inDnd(c)) ? freshItems(res.items, ns.seen, ns.seeded) : [];
+         关键词是例外通道：命中就不受类型开关和免打扰限制；免打扰只拦普通消息，
+         不能把用户明确盯着的关键词一起吞掉。静音名单仍然优先，静音了就不弹。 */
+      const allFresh = c.notify
+        ? freshItems(res.items, ns.seen, ns.seeded).filter(function (raw) {
+            /* 静音名单：这个作者、这条帖子/作品不再弹（未读照常算，不丢消息） */
+            return !mutedBy(c, normalizeItem(raw));
+          }).filter(function (raw) {
+            const hit = matchKeywords(raw, kw);
+            if (hit) return true;
+            if (!inDnd(c)) return true;
+            return dndAllows(raw, c.dndAllowTypes);
+          })
+        : [];
       const fresh = allFresh.filter(function (raw) {
         return matchKeywords(raw, kw) || filterByTypes([raw], c.notifyTypes).length > 0;
       });
@@ -1033,18 +1685,27 @@ async function poll() {
       if (fresh.length) {
         const max = Math.max(1, Math.min(5, Number(c.notifyMax) || 3));
         const shown = fresh.slice(0, max);
-        for (let k = 0; k < shown.length; k++) await showItemNote(shown[k], matchKeywords(shown[k], kw));
-        noteCount = shown.length;
-        if (fresh.length > shown.length) {
-          await showSummary(fresh.length - shown.length);
-          noteCount = fresh.length;
+        const failed = [];
+        for (let k = 0; k < shown.length; k++) {
+          const nid = await showItemNote(shown[k], matchKeywords(shown[k], kw));
+          if (nid) noteCount += 1;
+          else if (shown[k] && shown[k].id) failed.push(shown[k].id);
         }
+        if (fresh.length > shown.length) {
+          const rest = fresh.slice(shown.length);
+          const sid = await showSummary(rest.length);
+          if (sid) {
+            noteCount += rest.length;
+          } else {
+            rest.forEach(function (it) { if (it && it.id) failed.push(it.id); });
+          }
+        }
+        /* 创建失败的条目不能记成已见，否则下一轮 freshItems 会把它们滤掉，
+           这条消息就永久静音了；只把真正提醒过/本来就该忽略的记进去。 */
+        await commitSeen(res.items, failed);
+      } else {
+        await commitSeen(res.items);
       }
-
-      /* 记账：本轮见到的全部 id（含已读、含被类型开关滤掉的），关掉再打开也不会补弹旧消息 */
-      ns.seen = mergeSeen(ns.seen, res.items);
-      ns.seeded = true;
-      await saveNoteState(prunePending(ns));
 
       return { ok: true, count: res.count, via: res.via, notes: noteCount };
     } catch (e) {
@@ -1068,11 +1729,17 @@ chrome.alarms.onAlarm.addListener(function (alarm) {
     poll();
     startTicker();
   }
+  if (alarm.name === 'pickcat-follow') {
+    checkFollows();
+  }
 });
 
 chrome.runtime.onInstalled.addListener(async function (details) {
   const got = await chrome.storage.local.get(['settings', 'welcomeShown']);
   if (!got.settings) await chrome.storage.local.set({ settings: DEFAULTS });
+  else await chrome.storage.local.set({ settings: await cfg() });
+  /* 旧版可能留下一个最小化后台页，升级时顺手关掉 */
+  await closeHelper();
   await ensureAlarm();
   poll();
   startTicker();
@@ -1093,17 +1760,14 @@ chrome.runtime.onInstalled.addListener(async function (details) {
     } catch (e) {
       openTab(chrome.runtime.getURL('welcome.html'));
     }
-    chrome.notifications.create('pickcat-welcome-once', {
-      type: 'basic',
-      iconUrl: chrome.runtime.getURL(ICON_PATH),
-      title: 'pickcat 通知已开启',
-      message: '这是一次性测试通知。以后只在新消息到来时提醒你。',
-      priority: 2
-    });
+    /* 不再跟着弹一条「pickcat 通知已开启」的测试通知：
+       装完只看引导页，系统通知只留给真的新消息。 */
   }
 });
 
 chrome.runtime.onStartup.addListener(async function () {
+  await closeHelper();
+  await chrome.storage.local.set({ settings: await cfg() });
   await ensureAlarm();
   poll();
   startTicker();
@@ -1128,6 +1792,7 @@ chrome.notifications.onClicked.addListener(async function (id) {
     delete ns.pending[id];
     await saveNoteState(ns);
   }
+  /* 点开的这条就不再留痕：通知历史整块已经去掉了，站点自己那边照常记未读 */
   openTab(url);
 });
 
@@ -1141,29 +1806,127 @@ chrome.notifications.onButtonClicked.addListener(async function (id, index) {
 
 /* 每个版本到底改了什么：升级提示里直接列出来，不再写空话 */
 const UPDATE_NOTES = {
+  '2.9.0': [
+  '通知统计重做：选时间后先给总数、最多的一天、最常找你，再用一张柱状图看趋势；近 1 天 / 7 天 / 30 天 / 1 年和自选日期都在同一行，不再堆缩放、拖动',
+  '通知统计不再自己刷新：以前设置页每 5 秒体检一次会顺手把统计清空重拉，看两眼就没了；现在只在切时间段和点「重新拉一遍」时取数',
+  '一年范围不再画 24 小时：那个尺度下看小时没意义，改成看每个月哪个月最热闹',
+  '修掉「有人」：以前取名字的层级错了，站点把用户名放在 details.actor.username；系统类通知本来就没有人，统一记成「站点」',
+  '通知历史整块删了：弹窗里的「历史」入口、历史页、已读 / 未读标、点开就标已读都没了。站点那边本来就能看到全部消息，本地再存一份只会多一层误导',
+  '点「消息中心」不再让你选分类：直接按这条消息自己的类型落到对应那一栏，@我 进提到我的、回复进回复我的、赞进收到的赞，关注和系统进系统通知',
+  '页内那条提示放大：宽度跟屏幕走（桌面约三成屏宽、手机铺满两边），字号和内边距一起放大，位置还是右下角，3 秒自己散',
+  '通知统计改成直接问站点要：拉最近 7 天的全部通知来统计，不再只数本机弹过的；多了一个「导出图片」，画成一张 PNG 存下来',
+  '导出图片先预览再保存：点「导出图片」先看真实成图，长名字会截断、条数右对齐，确认后点「保存 PNG」才下载',
+  '没登录时通知统计会直说「先去登录」，不再画一张空图糊弄人',
+  ],
+  '2.8.17': [
+  '点通知去哪可以选了：默认还是直达那一楼；选「消息中心」就停在站点的消息列表，还能指定停在哪个分类（提到我的 / 回复我的 / 收到的赞 / 系统通知）',
+  '点开就标已读：直达帖子时站点那边这条还是未读，现在本机历史里会记一笔「已读」，历史页每条都有已读 / 未读标，筛选也改成这两个词',
+  '页内提示：开着站的时候，新消息在右下角走一条细的，3 秒自己消失，点一下跳过去；默认关，设置页能试发一条',
+  '推送到手机：填一个 ntfy / Bark / Server酱 的地址，每条通知同时往那边发一次；第一次保存会问一次该网址的权限',
+  '追更：把帖子粘进来，之后这帖有新楼提醒一次；10 分钟看一遍，抓不到就当没变化',
+  '一周小结：设置页多了一块，数这一周谁最常找你、哪个时段最热闹、各类消息占比，只数本机记录',
+  ],
+  '2.8.16': [
+  '设置里「保留站点原来的暖橙图标」这一项删了。它本来想让人退回站点的金色，可站点那套金色其实就是分类图标上那点底色，留着不好看，留着这个开关只会让人猜它到底管什么。现在金色一律换橙，不再问',
+  ],
+  '2.8.15': [
+  '手机顶上那条空带没了：那 68px 是给桌面那条悬浮顶栏留的位置，手机顶栏本来就不悬浮、自己占着地方，现在只在桌面档留白',
+  '手机顶栏加厚了模糊，内容滚到下面能透出来，看得出是一层玻璃；位置和底色还是站点原样',
+  ],
+  '2.8.14': [
+  '个人主页（含「我的」）不再白屏：皮肤把资料卡那层底刷成了实色，站点在那儿写的是白字，白底白字整块看不见。现在那块交还站点，封面图、名字、粉丝数、关注按钮都回来了',
+  '手机上的顶栏不再被当成桌面顶栏涂成一条白色胶囊，顶栏的悬浮样式只在桌面档生效',
+  '卡片回到站点本来的颜色，不再自己调乳白和渐变，皮肤只留圆角和一圈描边',
+  '站点不走类名、直接把颜色写进样式的那几处（等级、待回答、榜单小标）也一并从金色换成橙色',
+  ],
+  '2.8.13': [
+  '装完不再弹「pickcat 通知已开启」那条测试通知，系统通知只留给真的新消息',
+  '站点那套偏黄的金色统一换成橙色（帖子页标签、分类图标、待回答都跟着换）；设置里打开「保留站点原来的暖橙图标」可以退回原金',
+  '返回的转场回来了：现在只是抢在站点前面拍一张快照，不拦 popstate、不重放事件，路由完全交给站点',
+  '个人主页在窄窗口下被自己顶掉 42px 的那条规则删了，头部不再钻到顶栏底下',
+  ],
+  '2.8.12': [
+  '返回真的修好了：以前在 popstate 上截事件再重放，事件对象带着"已叫停"的标记，站点等于没收到——地址退回去了、正文还停在原来那页。现在一次都不拦，返回完全交给站点，我们只补一层很轻的入场',
+  '撤掉页面底那层暖白光和顶栏底栏的暖光边：那是自己铺的，不是站点原样，看着发黄',
+  ],
+  '2.8.11': [
+  '返回不再乱跳：以前转场还没收尾时又退一次，那一下会被吞掉，地址和画面对不上；现在每一次后退都必定还给站点，动画照旧',
+  '配色默认回到站点原样：站点什么颜色就用什么颜色；「保留站点原来的暖橙图标」默认开着，关掉才会把那套暖橙收成中性灰',
+  '「关掉动效」真的关干净了：打开帖子和返回时的翻页动画也一起停，页面直接换',
+  '设置页：静音名单可以粘链接直接加（个人主页 / 帖子 / 作品都认），回车或按＋都行',
+  '系统通知的图标换成满幅的一张，缩到通知里不再是一小点',
+  '折叠只留「站点外观」，「关于与更新」「作者与仓库」改成一直展开',
+  ],
+  '2.8.10': [
+  '通知历史：弹过的那一条都留一份在本机（最多 200 条），点弹窗里的「历史」能回看、能直接点回那一楼',
+  '静音名单：某个作者连赞刷屏、某条帖子不想再看，就在历史里点「静音」，之后这些不再弹；未读数照常统计',
+  '设置能导出了：导出成 JSON 文件，换电脑再导回来，关键词、免打扰、静音名单都跟着走',
+  ],
+  '2.8.9': [
+  '免打扰从一段变多段：最多 8 段，每段单独选星期，跨午夜按开始那天算',
+  '每段还能挑「这几类照样放行」，其余照旧静音；一个都不选就是全静音',
+  '关注关键词改成标签列表：一次能粘一串（逗号、顿号、分号、换行都认），点 × 单独删',
+  ],
+  '2.8.8': [
+  '配色回到站点原样：白卡 + 原来的灰底，去掉了上一版加的乳白光场',
+  '圆角按用途分档：输入框 10、标签 6、列表和正文直角、图片 12',
+  '顶部留白所有页统一：桌面 8、移动 6，不再有某页贴住顶栏',
+  '设置页新增：卡片圆角 24/28/32、全直角、关动效、暖橙图标、顶栏距离，每项可展开详细',
+  ],
+  '2.8.7': [
+    '首页、消息中心、个人主页、板块页顶上的空带一起撤掉：滚动容器让位之外，站点 main 还压着一层 24px padding，现在只留让位',
+    '手机和平板顶栏不再重复「论坛 / 作品」，底栏和板块页已经有同样的入口；关注 / 推荐 / 最新那行高度从 44 收到 32',
+    '「你问我答」「活动与赛事」两个分类图标的暖橙（金色）底改成中性灰，其它分类的蓝、紫不动',
+  ],
   '2.8.6': [
-    '基于 V2.8.0：站点配色一个值不改、模糊按原站、头像和图片完全不碰、手机底栏完全不动',
-    '手机上顶栏一律不悬浮（包括没有底栏的页面），顶部保持原站；桌面端保留悬浮顶栏，860 窄窗照旧',
-    '圆角统一一把尺子：卡片 28（可切 24/32）、浮窗同级、输入 12；修掉头像外框被压成方框的问题',
-    '「分享你的想法」入口按钮圆角跟卡片一套，不再在一圈圆角里突兀',
-    '帖子过渡保留「卡片 → 帖子页」；桌面作品放大过渡整套撤回，作品恢复站点直接跳转',
-    '设置页「站点外观」标注测试版，说明文案与实际行为对齐；与 PICKCAT Plus / PickScribe 互不抢界面'
+    '浅色卡片从死白改成乳白（#FCFAF6 带一点暖），顶上压一道暖光、底下收一道极淡冷边，白块变成"被光照着的纸"',
+    '底栏横滑现在也认鼠标：桌面把窗口拖窄、或平板接鼠标，按住底栏横着一拖就换栏（原来只认手指）',
+    '拖动底栏那一瞬间整页禁止选字，不会再拖出一片蓝色选区把手势吃掉',
+  ],
+  '2.8.5': [
+    '按荣耀 MagicOS 11「流光通透」那条片子补一层冷暖光：顶栏 / 底栏 / 二级窗口上边一道暖白、下边一道极淡冷蓝',
+    '页底加两团很淡的光场（左上暖、右上冷），白不再是一块死灰，卡片对比度保持不变',
+    '没有加模糊、没有折射、没有彩虹膜——只加亮边和光，避免又回到"越糊越假"那一版',
+  ],
+'2.8.4': [    '移动顶栏从 68 收到 56，上下留白各 8，logo 尺寸不变，首屏多出 12px 给内容',
+    '系统栏（顶栏 + 底栏）关掉选字：手指在上面横着划不会再选中文字',
+    '底栏支持横滑换栏：横向拖过 48px 切到相邻一栏，竖向拖和点按都不受影响',
+    '转场不再给新页套圆角：屏幕是方的，中间那一帧曾经出现四条圆角纸边',
+    '卡片圆角 24 → 28，顶栏 24 → 26，浮层 26 → 30，整体软一档',
+    '弹窗开场改成显式过冲：0.90 起 → 1.035 冲过头 → 0.995 回落 → 1 落位',
   ],
   '2.8.3': [
-    '头像相关的一切都交还站点：不再打标记、不再改圆角，头像框、头像图、封面全部原样放着',
-    '保留本轮其它修正：悬浮顶栏亮色模式不再变暗、手机底栏完全不动、与 PICKCAT Plus / PickScribe 互不抢界面'
+    '浅色配色重做：页面底色压到 #E6E9EF，卡片回到纯白、圆角 24、底下垫一道窄影加一层散影——以前是死白贴纸，现在是浮起来的纸',
+    '深色卡片抬到 #1A1B20，和顶栏、二级窗口同一层，不再是"比页面亮一点点"的灰块',
+    '卡片悬停时影子再抬一档，点进去之前在视觉上先有回应',
+    '卡片圆角统一 24（原来 16 在大卡上偏方），登录卡、列表卡、侧栏小卡同一把尺子',
   ],
   '2.8.2': [
-    '头像外框改回真圆：只认头像本身（类名/alt/src 带 avatar 的），普通图片、封面、精选作品仍然一律不动',
-    '修悬浮顶栏在亮色模式下变暗：取不到站点栏底色时按页面明暗给白/黑兜底，切系统主题后重新取色',
-    '手机底栏彻底交还站点：不再悬浮、不再加圆角/模糊/阴影，按原站原样摆着',
-    '与 PICKCAT Plus 2.6.0、PickScribe 4.3.0.2 共存：它们注入的顶栏/底栏/弹窗/头像不再被本站皮肤接管'
+    '顶栏和底栏的长相全部搬进样式表：文档开始就注进去了，第一帧就是悬浮胶囊，不用再等脚本量完高度才变——那道"打开先看到原站"的闪没有了',
+    '顶栏、底栏在转场里有自己的名字，转场时原地不动：以前点一下连顶栏都跟着缩放，现在是整块画面走、这两条钉在屏幕上',
+    '小变动不再整屏放大：同一路径只换 query/hash、点页签、换筛选这类，降成 0.30 秒的轻推移，旧页淡下去、新页升 8px 上来',
+    '同页切页签的轻淡入单独一层，只动内容层，顶栏底栏不参与',
+    '返回修好了：重放的 popstate 立刻复位标记，退回上一页不会停在原地；等新内容真的换上来才结束过渡，不再拍在半成品上',
+    '换页、离开前把转场中的临时类收干净，快速连点也不会把"转场中"的状态带到下一页',
+    '删掉了顶栏"落座"那条入场动画——它正是"刚打开不像、过一会儿才弹成悬浮卡"的来源',
+    '字体链统一：HarmonyOS Sans SC → PingFang SC → 微软雅黑 → 系统字体；时间、计数这类数字开等宽，行里不再抖',
+    '登录 / 注册那张卡拉回 24 圆角、补上同一圈描边和双层软影，跟列表卡片、悬浮顶栏同一把尺子',
+    '浮层只在新长出来的时候演一次：已经开着的那层再点别处不会重新从点击点长出，同一个窗口不会反复弹',
   ],
   '2.8.1': [
-    '按 V2.8.0 重做：这一版只保留两件改动——圆角和打开动效，配色、模糊、顶栏底栏几何全部交回站点自己',
-    '圆角收成一把尺子：卡片 28（设置里可切 24/28/32）、浮层 30、输入 10、标签 6、图片 12，列表与正文直角；另给「全直角」开关',
-    '修掉亮色模式看不见的字和图标：以前只在暗色下成立的写法全部撤掉，亮色不再白底白字',
-    '过渡只留「首页卡片 → 帖子页」这一条，长帖子自动把时长压到 0.20 秒；返回不接管，浏览器后退就是原生后退'
+    '底栏换成悬浮胶囊，里面放一颗会滑的块：切 tab 时它横着过去、途中被拉长一点再收回，MagicOS 11 导航栏那颗白块就是这么动的',
+    '顶栏圆角提到 24，换成发丝描边加双层软影：贴着一道窄影，外面再散一层，靠影子浮起来而不是描边',
+    '手机上的顶栏也真浮起来了，内容从它下面滚过去，下面补回等高留白，页面不会被吃掉一截',
+    '不折腾液态玻璃了：纯 CSS 做不出真折射，半透明那版在浅色页上只会又糊又灰，全站改回实底卡，干净也耐看',
+    '转场照 iOS 26 / MagicOS 11：点下去旧页往后退、变糊变暗，新页从你点的那个位置抬起来，0.55 秒带一点回弹',
+    '返回也是两层一起动：旧页往右退，新页从左边滑进来，不再是一言不合就瞬切',
+    '打开站点不再先闪原站：皮肤样式在文档开始前就注进去，首帧就是换好的样子',
+    '全站一条 spring 曲线（1.56 回弹）：按钮按下缩到 0.94 再弹回，卡片悬停抬 1px，弹窗和滑块都用同一条，不再混着 ease-out',
+    '设置页把「关于与更新」「作者与仓库」收进折叠区，默认收起，点一下才展开',
+    '浮层从触发它的那个位置长出来，缩放原点就在按钮上，不再从屏幕正中飘出来',
+    '深浅色都过了一遍：深色卡片比页面亮一档（#1A1B20 对 #0B0B0C），描边淡到 8%，靠层次不靠发光',
+    '首页、帖子、作品、分类、个人主页、通知、编辑器逐页巡检，顶栏浮起、占位、底栏滑块都正常',
+    '版本号回到 2.8 线：2.9.x 那一串作废，这次只是修补位，不另开新号',
   ],
   '2.8.0': [
     '外观整套换掉：三页和 Pickcat 网页统一成墨底 + 连续圆角，一级内容纯实底，只有浮起来的顶栏、底栏、浮窗才用浏览器原生模糊',
@@ -1235,7 +1998,6 @@ async function showUpdateNotice() {
   const name = mf.version_name || ('V' + ver);
   const got = await chrome.storage.local.get('updateNotice');
   if (got.updateNotice === ver) return;
-  await chrome.storage.local.set({ updateNotice: ver });
   const notes = UPDATE_NOTES[ver] || [];
   let body;
   if (notes.length) {
@@ -1243,7 +2005,7 @@ async function showUpdateNotice() {
   } else {
     body = '这版有改动，点「看看更新内容」可以看完整说明。';
   }
-  chrome.notifications.create('pickcat-update-' + ver, {
+  const ok = await createNote('pickcat-update-' + ver, {
     type: 'basic',
     iconUrl: chrome.runtime.getURL(ICON_PATH),
     title: 'pickcat 通知已更新到 ' + name,
@@ -1252,6 +2014,158 @@ async function showUpdateNotice() {
     buttons: [{ title: '看看更新内容' }, { title: '以后再说' }],
     priority: 1
   });
+  /* 只有通知真的建出来才记版本；建失败不能把这次提示吞掉 */
+  if (ok) {
+    await rememberNote('pickcat-update-' + ver);
+    await capNotifications();
+    await chrome.storage.local.set({ updateNotice: ver });
+  }
+}
+
+/* 把一坨改动合并进设置，并逐项校验。设置页点按钮和导入 JSON 都走这里，
+   两边的清洗规则必须一致，否则导入能把奇怪的值塞进来 */
+let saveQueue = Promise.resolve();
+
+/* 设置页每个开关都单独保存，快速连点两个时两个 savePatch 会同时读旧值再写，
+   后写的会把前一个改动覆盖掉。这里串成一条队列，后一次一定读到前一次落盘后的值。 */
+function savePatch(patch) {
+  const run = saveQueue.then(function () { return savePatchNow(patch); });
+  saveQueue = run.catch(function () { /* 队列不能因为一次失败断掉 */ });
+  return run;
+}
+
+async function savePatchNow(patch) {
+  const cur = await cfg();
+  const next = Object.assign({}, cur, patch || {});
+  /* 开关类统一按布尔清洗：导入文件里写 "false"、0、off 都不能被当成开 */
+  if (patch) {
+    ['enabled', 'notify', 'badge', 'sound', 'siteSkin', 'toast', 'pushOn'].forEach(function (k) {
+      if (patch[k] !== undefined) next[k] = asBool(patch[k], next[k]);
+    });
+    if (patch.notifyTypes && typeof patch.notifyTypes === 'object') {
+      const nt = Object.assign({ mention: true, reply: true, like: true, follow: true, system: true }, next.notifyTypes || {}, patch.notifyTypes);
+      ['mention', 'reply', 'like', 'follow', 'system'].forEach(function (k) {
+        nt[k] = asBool(nt[k], true);
+      });
+      next.notifyTypes = nt;
+    }
+    if (patch.mode != null) {
+      const m = String(patch.mode);
+      /* 后台页兜底已经停用：旧值 window 一律收回智能 */
+      next.mode = ['smart', 'page', 'direct', 'custom'].indexOf(m) >= 0 ? m : 'smart';
+    }
+    if (patch.dndStart != null) {
+      const t = String(patch.dndStart || '');
+      if (dndToMin(t) != null) next.dndStart = t;
+    }
+    if (patch.dndEnd != null) {
+      const t = String(patch.dndEnd || '');
+      if (dndToMin(t) != null) next.dndEnd = t;
+    }
+  }
+  if (patch && patch.intervalMin != null) next.intervalMin = clampMin(patch.intervalMin);
+  if (patch && patch.notifyMax != null) next.notifyMax = Math.max(1, Math.min(5, Number(patch.notifyMax) || 3));
+  /* 关键词：逗号/顿号/分号/换行都当分隔符，去空、去重、最多 10 个，防止输入框里塞一长串 */
+  if (patch && Array.isArray(patch.keywords)) {
+    const seen = {};
+    next.keywords = patch.keywords.map(function (k) {
+      return String(k == null ? '' : k).trim().slice(0, 24);
+    }).filter(function (k) {
+      if (!k || seen[k.toLowerCase()]) return false;
+      seen[k.toLowerCase()] = 1;
+      return true;
+    }).slice(0, 10);
+  }
+  if (patch && Array.isArray(patch.dndAllowTypes)) {
+    const allowAll = ['mention', 'reply', 'like', 'follow', 'system'];
+    next.dndAllowTypes = patch.dndAllowTypes.filter(function (t) {
+      return allowAll.indexOf(t) >= 0;
+    }).slice(0, 5);
+  }
+  /* 多区段：最多 8 段，时间必须是合法 HH:MM，星期只认 0-6 且至少留一天 */
+  if (patch && Array.isArray(patch.dndSegments)) {
+    next.dndSegments = patch.dndSegments.slice(0, 8).filter(function (seg) {
+      return seg && typeof seg === 'object' && dndToMin(seg.start) != null && dndToMin(seg.end) != null;
+    }).map(function (seg, i) {
+      const days = Array.isArray(seg.days) ? seg.days.filter(function (d) { return d >= 0 && d <= 6; }) : [];
+      return {
+        id: String(seg.id || 'seg' + i),
+        on: seg.on !== false,
+        start: seg.start,
+        end: seg.end,
+        days: days.length ? days : [0, 1, 2, 3, 4, 5, 6]
+      };
+    });
+  }
+  /* 静音名单：作者记 id + 名字，帖子/作品记 kind + id + 标题，各留 50 条 */
+  if (patch && Array.isArray(patch.muteAuthors)) {
+    const seen = {};
+    next.muteAuthors = patch.muteAuthors.filter(function (m) {
+      if (!m || !m.id) return false;
+      const id = String(m.id);
+      if (seen[id]) return false;
+      seen[id] = 1;
+      return true;
+    }).map(function (m) {
+      return { id: String(m.id), name: String(m.name || '').slice(0, 24) };
+    }).slice(-50);
+  }
+  if (patch && Array.isArray(patch.muteItems)) {
+    next.muteItems = patch.muteItems.filter(function (m) {
+      return m && m.id && (m.kind === 'topic' || m.kind === 'work');
+    }).map(function (m) {
+      return { kind: m.kind, id: String(m.id), label: String(m.label || '').slice(0, 60) };
+    }).slice(-50);
+  }
+  if (patch && patch.siteSkin != null) {
+    next.siteSkin = asBool(patch.siteSkin, next.siteSkin);
+  }
+  if (patch && patch.siteSkinStyle && typeof patch.siteSkinStyle === 'object') {
+    const s = patch.siteSkinStyle;
+    const keep = Object.assign({ radius: 28, square: false, motion: true, gap: 8 }, next.siteSkinStyle || {});
+    if (s.radius != null) keep.radius = [24, 28, 32].indexOf(Number(s.radius)) >= 0 ? Number(s.radius) : 28;
+    if (s.gap != null) keep.gap = [6, 8, 12].indexOf(Number(s.gap)) >= 0 ? Number(s.gap) : 8;
+    if (s.square != null) keep.square = asBool(s.square, keep.square);
+    if (s.motion != null) keep.motion = asBool(s.motion, keep.motion);
+    next.siteSkinStyle = keep;
+  }
+  if (patch && Array.isArray(patch.followTopics)) {
+    next.followTopics = patch.followTopics.filter(function (f) {
+      return f && f.id;
+    }).map(function (f) {
+      return { id: String(f.id), title: String(f.title || '').slice(0, 80) };
+    }).slice(-50);
+  }
+  if (patch && patch.notifyTarget != null) {
+    next.notifyTarget = patch.notifyTarget === 'center' ? 'center' : 'direct';
+  }
+  if (patch && patch.toast != null) next.toast = asBool(patch.toast, next.toast);
+  if (patch && patch.pushOn != null) next.pushOn = asBool(patch.pushOn, next.pushOn);
+  if (patch && patch.pushUrl != null) next.pushUrl = String(patch.pushUrl || '').trim().slice(0, 300);
+  if (patch && Array.isArray(patch.chain)) {
+    const all = ['page', 'direct'];
+    const hadWindow = patch.chain.indexOf('window') >= 0;
+    const picked = patch.chain.filter(function (s) { return all.indexOf(s) >= 0; });
+    next.chain = picked;
+    if (picked.length === 2 || hadWindow) {
+      next.mode = 'smart';
+      next.chain = all;
+    } else if (picked.length) {
+      next.mode = 'custom';
+    } else {
+      next.mode = 'smart';
+      next.chain = all;
+    }
+  }
+  if (patch && patch.mode && !Array.isArray(patch.chain)) {
+    if (next.mode === 'smart') next.chain = ['page', 'direct'];
+    else if (next.mode !== 'custom') next.chain = [next.mode];
+  }
+  const cleanedMode = cleanReadMode(next);
+  next.mode = cleanedMode.mode;
+  next.chain = cleanedMode.chain;
+  await chrome.storage.local.set({ settings: next });
+  return next;
 }
 
 chrome.runtime.onMessage.addListener(function (msg, sender, sendResponse) {
@@ -1276,6 +2190,25 @@ chrome.runtime.onMessage.addListener(function (msg, sender, sendResponse) {
     return true;
   }
 
+  /* 设置页里的「下载并校验」：后台选最快线路、算摘要，再把字节交回设置页保存 */
+  if (msg.type === 'PC_DOWNLOAD_UPDATE') {
+    (async function () {
+      try {
+        sendResponse(await downloadUpdatePackage());
+      } catch (e) {
+        sendResponse({ ok: false, error: String((e && e.message) || e) });
+      }
+    })();
+    return true;
+  }
+
+  if (msg.type === 'PC_OPEN_EXTENSIONS') {
+    (async function () {
+      sendResponse(await openExtensionsPage());
+    })();
+    return true;
+  }
+
   /* 打开扩展页里的外部链接（设置页的「去下载」） */
   if (msg.type === 'PC_OPEN_URL') {
     openTab(String(msg.url || ''));
@@ -1286,8 +2219,8 @@ chrome.runtime.onMessage.addListener(function (msg, sender, sendResponse) {
   if (msg.type === 'PC_MARK_ALL_READ') {
     (async function () {
       try {
-        let tabId = await findOpenPickcatTab();
-        if (tabId == null) tabId = await createHiddenPage();
+        const tabId = await findOpenPickcatTab();
+        if (tabId == null) throw new Error('先把 Pickcat 页面开着一个');
         const r = await sendToTab(tabId, { type: 'PC_MARK_ALL_READ' });
         if (!r) throw new Error('页面没响应（可能还没加载完）');
         if (!r.ok) throw new Error(describeError(r.status, r.error));
@@ -1303,49 +2236,7 @@ chrome.runtime.onMessage.addListener(function (msg, sender, sendResponse) {
 
   if (msg.type === 'PC_SAVE') {
     (async function () {
-      const cur = await cfg();
-      const next = Object.assign({}, cur, msg.patch || {});
-      if (msg.patch && msg.patch.intervalMin != null) next.intervalMin = clampMin(msg.patch.intervalMin);
-      if (msg.patch && msg.patch.notifyMax != null) next.notifyMax = Math.max(1, Math.min(5, Number(msg.patch.notifyMax) || 3));
-      /* 关键词：逗号/顿号/分号/换行都当分隔符，去空、去重、最多 10 个，防止输入框里塞一长串 */
-      if (msg.patch && Array.isArray(msg.patch.keywords)) {
-        const seen = {};
-        next.keywords = msg.patch.keywords.map(function (k) {
-          return String(k == null ? '' : k).trim().slice(0, 24);
-        }).filter(function (k) {
-          if (!k || seen[k.toLowerCase()]) return false;
-          seen[k.toLowerCase()] = 1;
-          return true;
-        }).slice(0, 10);
-      }
-      if (msg.patch && msg.patch.siteSkin != null) {
-        next.siteSkin = !!msg.patch.siteSkin;
-      }
-      if (msg.patch && msg.patch.siteSkinStyle && typeof msg.patch.siteSkinStyle === 'object') {
-        const s = msg.patch.siteSkinStyle;
-        const keep = Object.assign({ radius: 28, square: false }, next.siteSkinStyle || {});
-        if (s.radius != null) keep.radius = [24, 28, 32].indexOf(Number(s.radius)) >= 0 ? Number(s.radius) : 28;
-        if (s.square != null) keep.square = !!s.square;
-        next.siteSkinStyle = keep;
-      }
-      if (msg.patch && Array.isArray(msg.patch.chain)) {
-        const all = ['page', 'direct', 'window'];
-        const picked = msg.patch.chain.filter(function (s) { return all.indexOf(s) >= 0; });
-        next.chain = picked;
-        if (picked.length === 3) {
-          next.mode = 'smart';
-        } else if (picked.length) {
-          next.mode = 'custom';
-        } else {
-          next.mode = 'smart';
-          next.chain = all;
-        }
-      }
-      if (msg.patch && msg.patch.mode && !Array.isArray(msg.patch.chain)) {
-        if (msg.patch.mode === 'smart') next.chain = ['page', 'direct', 'window'];
-        else if (msg.patch.mode !== 'custom') next.chain = [msg.patch.mode];
-      }
-      await chrome.storage.local.set({ settings: next });
+      const next = await savePatch(msg.patch);
       try {
         await ensureAlarm();
         await startTicker();
@@ -1362,7 +2253,7 @@ chrome.runtime.onMessage.addListener(function (msg, sender, sendResponse) {
   if (msg.type === 'PC_TEST') {
     (async function () {
       const c = await cfg();
-      chrome.notifications.create('pickcat-test-' + Date.now(), {
+      const ok = await createNote('pickcat-test-' + Date.now(), {
         type: 'basic',
         iconUrl: chrome.runtime.getURL(ICON_PATH),
         title: '测试通知 · 羽Yu 赞了你',
@@ -1371,7 +2262,7 @@ chrome.runtime.onMessage.addListener(function (msg, sender, sendResponse) {
         silent: !c.sound,
         priority: 2
       });
-      sendResponse({ ok: true });
+      sendResponse({ ok: !!ok });
     })();
     return true;
   }
@@ -1402,6 +2293,158 @@ chrome.runtime.onMessage.addListener(function (msg, sender, sendResponse) {
     chrome.runtime.openOptionsPage();
     sendResponse({ ok: true });
     return false;
+  }
+
+  /* 设置页那两个「试一条」：不走真实消息，只验通道通不通 */
+  if (msg.type === 'PC_TOAST_TEST') {
+    (async function () {
+      try {
+        const tabs = await chrome.tabs.query({ url: 'https://pickcat.dao3.fun/*' });
+        let n = 0;
+        for (let i = 0; i < tabs.length; i++) {
+          try {
+            await chrome.tabs.sendMessage(tabs[i].id, {
+              type: 'PC_TOAST',
+              title: 'pickcat 有新消息',
+              text: '羽Yu 赞了你的帖子（这条是试的）',
+              url: BASE
+            });
+            n++;
+          } catch (e) { /* 那个标签还没加载 content script */ }
+        }
+        sendResponse({ ok: n > 0, n: n });
+      } catch (e) {
+        sendResponse({ ok: false, error: String((e && e.message) || e) });
+      }
+    })();
+    return true;
+  }
+
+  if (msg.type === 'PC_PUSH_TEST') {
+    (async function () {
+      const c = await cfg();
+      if (!String(c.pushUrl || '').trim()) {
+        sendResponse({ ok: false, error: '地址还没填' });
+        return;
+      }
+      const r = await pushOut(Object.assign({}, c, { pushOn: true }),
+        'pickcat 推送测试', '能看到这条，说明手机那头通了', BASE + '/notifications');
+      sendResponse(r && r.ok ? { ok: true } : { ok: false, error: (r && r.error) || '发送失败' });
+    })();
+    return true;
+  }
+
+  /* ---------- 一周小结：直接问站点要最近 7 天的全部通知 ----------
+     接口是站点自己的 GET /api/v1/notifications?limit=20&cursor=...
+     （没登录回 401，这里如实说「先去登录」，不拿本地缓存冒充） */
+  if (msg.type === 'PC_WEEK') {
+    (async function () {
+      try {
+        sendResponse(Object.assign({ ok: true }, await weekFetch(msg.days, msg.since, msg.until)));
+      } catch (e) {
+        sendResponse({ ok: false, error: String((e && e.message) || e) });
+      }
+    })();
+    return true;
+  }
+
+  /* ---------- 静音名单 ---------- */
+  if (msg.type === 'PC_MUTE_ADD') {
+    (async function () {
+      const cur = await cfg();
+      const next = Object.assign({}, cur);
+      const authors = (Array.isArray(cur.muteAuthors) ? cur.muteAuthors : []).slice();
+      const items = (Array.isArray(cur.muteItems) ? cur.muteItems : []).slice();
+      const a = msg.author;
+      if (a && a.id) {
+        const id = String(a.id);
+        if (!authors.some(function (m) { return String(m.id) === id; })) {
+          authors.push({ id: id, name: String(a.name || '').slice(0, 24) });
+        }
+      }
+      const it = msg.item;
+      if (it && it.id && (it.kind === 'topic' || it.kind === 'work')) {
+        const id = String(it.id);
+        if (!items.some(function (m) { return m.kind === it.kind && String(m.id) === id; })) {
+          items.push({ kind: it.kind, id: id, label: String(it.label || '').slice(0, 60) });
+        }
+      }
+      next.muteAuthors = authors.slice(-50);
+      next.muteItems = items.slice(-50);
+      await chrome.storage.local.set({ settings: next });
+      sendResponse({ settings: next });
+    })();
+    return true;
+  }
+
+  if (msg.type === 'PC_MUTE_DEL') {
+    (async function () {
+      const cur = await cfg();
+      const next = Object.assign({}, cur);
+      if (msg.kind === 'author') {
+        next.muteAuthors = (Array.isArray(cur.muteAuthors) ? cur.muteAuthors : []).filter(function (m) {
+          return String(m.id) !== String(msg.id);
+        });
+      } else {
+        next.muteItems = (Array.isArray(cur.muteItems) ? cur.muteItems : []).filter(function (m) {
+          return !(m.kind === msg.itemKind && String(m.id) === String(msg.id));
+        });
+      }
+      await chrome.storage.local.set({ settings: next });
+      sendResponse({ settings: next });
+    })();
+    return true;
+  }
+
+  /* ---------- 设置导入：只收自己认识的字段，别的一概丢掉 ---------- */
+  if (msg.type === 'PC_IMPORT') {
+    (async function () {
+      const raw = msg.data && typeof msg.data === 'object' ? msg.data : {};
+      const cur = await cfg();
+      const next = Object.assign({}, cur);
+      const pick = ['enabled', 'notify', 'notifyMax', 'badge', 'sound', 'intervalMin', 'mode', 'siteSkin', 'notifyTarget', 'toast', 'pushOn', 'pushUrl'];
+      pick.forEach(function (k) {
+        if (raw[k] !== undefined) next[k] = raw[k];
+      });
+      if (raw.notifyTypes && typeof raw.notifyTypes === 'object') {
+        next.notifyTypes = Object.assign({}, cur.notifyTypes, raw.notifyTypes);
+      }
+      if (Array.isArray(raw.chain)) {
+        /* 交给 savePatch 清洗：旧导入里的 window 会被识别并收回智能 */
+        next.chain = raw.chain.slice();
+      }
+      if (Array.isArray(raw.keywords)) next.keywords = raw.keywords;
+      if (raw.dndEnabled != null) next.dndEnabled = asBool(raw.dndEnabled, next.dndEnabled);
+      if (Array.isArray(raw.dndSegments)) next.dndSegments = raw.dndSegments;
+      if (Array.isArray(raw.dndAllowTypes)) next.dndAllowTypes = raw.dndAllowTypes;
+      if (Array.isArray(raw.followTopics)) next.followTopics = raw.followTopics;
+      if (raw.dndStart != null && dndToMin(raw.dndStart) != null) next.dndStart = String(raw.dndStart);
+      if (raw.dndEnd != null && dndToMin(raw.dndEnd) != null) next.dndEnd = String(raw.dndEnd);
+      if (Array.isArray(raw.muteAuthors)) {
+        next.muteAuthors = raw.muteAuthors.filter(function (m) { return m && m.id; }).map(function (m) {
+          return { id: String(m.id), name: String(m.name || '').slice(0, 24) };
+        }).slice(-50);
+      }
+      if (Array.isArray(raw.muteItems)) {
+        next.muteItems = raw.muteItems.filter(function (m) {
+          return m && m.id && (m.kind === 'topic' || m.kind === 'work');
+        }).map(function (m) {
+          return { kind: m.kind, id: String(m.id), label: String(m.label || '').slice(0, 60) };
+        }).slice(-50);
+      }
+      if (raw.siteSkinStyle && typeof raw.siteSkinStyle === 'object') next.siteSkinStyle = raw.siteSkinStyle;
+
+      /* 再走一遍保存时的清洗，别让手改的 JSON 塞进奇怪的值 */
+      const saved = await savePatch(next);
+      try {
+        await ensureAlarm();
+        await startTicker();
+        await updateBadge((await st()).unread || 0, saved);
+        if (saved.enabled) poll();
+      } catch (e) { /* 同上，不让导入卡住 */ }
+      sendResponse({ settings: saved });
+    })();
+    return true;
   }
 
   if (msg.type === 'PC_OPEN_WELCOME') {
@@ -1464,3 +2507,5 @@ chrome.runtime.onMessage.addListener(function (msg, sender, sendResponse) {
 
   return false;
 });
+
+

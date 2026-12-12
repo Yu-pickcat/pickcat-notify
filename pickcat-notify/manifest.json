@@ -1,11 +1,36 @@
 {
   "manifest_version": 3,
   "name": "pickcat 通知",
-  "version": "2.8.6",
-  "version_name": "V2.8.6",
+  "version": "2.9.0",
+  "version_name": "V2.9.0",
   "description": "关掉 Pickcat 网页也能在后台检查未读消息，一条条写清是谁赞了你、回复了哪一楼，点通知直达那一楼；界面与配色对齐 Pickcat 官网，弹窗里能按 @我 / 回复 / 赞 / 关注 / 系统 筛选；设置页能设关注关键词（命中就必弹）并直接查有没有新版。",
-  "permissions": ["alarms", "notifications", "storage"],
-  "host_permissions": ["https://pickcat.dao3.fun/*"],
+  "permissions": ["alarms", "notifications", "storage", "downloads"],
+  "host_permissions": [
+    "https://pickcat.dao3.fun/*",
+    "https://api.github.com/*",
+    "https://github.com/*",
+    "https://*.githubusercontent.com/*",
+    "https://ghproxy.net/*",
+    "https://ghfast.top/*",
+    "https://gh-proxy.com/*",
+    "https://ghproxy.cn/*",
+    "https://gh-proxy.net/*",
+    "https://ghps.cc/*",
+    "https://gh.ddlc.top/*",
+    "https://github.moeyy.xyz/*",
+    "https://gh.llkk.cc/*",
+    "https://gh.6yit.com/*",
+    "https://gh.h233.eu.org/*",
+    "https://gh-proxy.llycloud.com/*",
+    "https://ghproxy.cfd/*",
+    "https://gh-proxy.org/*",
+    "https://ghproxy.org/*",
+    "https://gh.api.99988866.xyz/*",
+    "https://ghproxy.1888866.xyz/*",
+    "https://ghproxy.cc/*",
+    "https://gh-proxy.vercel.app/*"
+  ],
+  "optional_host_permissions": ["https://*/*", "http://*/*"],
   "background": {
     "service_worker": "background.js"
   },
@@ -40,14 +65,13 @@
     {
       "matches": ["https://pickcat.dao3.fun/*"],
       "js": ["content.js"],
-      "run_at": "document_idle"
-    }
-  ],
-  "web_accessible_resources": [
-    {
-      "resources": ["site-skin.css"],
-      "matches": ["https://pickcat.dao3.fun/*"]
+      "css": ["site-skin.css"],
+      "run_at": "document_start"
     }
   ]
 }
+
+
+
+
 
