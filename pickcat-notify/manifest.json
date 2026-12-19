@@ -1,15 +1,20 @@
 {
   "manifest_version": 3,
   "name": "pickcat 通知",
-  "version": "2.9.0",
-  "version_name": "V2.9.0",
+  "version": "2.9.2",
+  "version_name": "V2.9.2",
   "description": "关掉 Pickcat 网页也能在后台检查未读消息，一条条写清是谁赞了你、回复了哪一楼，点通知直达那一楼；界面与配色对齐 Pickcat 官网，弹窗里能按 @我 / 回复 / 赞 / 关注 / 系统 筛选；设置页能设关注关键词（命中就必弹）并直接查有没有新版。",
-  "permissions": ["alarms", "notifications", "storage", "downloads"],
+  "permissions": [
+    "alarms",
+    "notifications",
+    "storage"
+  ],
   "host_permissions": [
+    "https://shequ.pickcat.com/*",
     "https://pickcat.dao3.fun/*",
+    "https://pua.dao5.fun/*",
     "https://api.github.com/*",
     "https://github.com/*",
-    "https://*.githubusercontent.com/*",
     "https://ghproxy.net/*",
     "https://ghfast.top/*",
     "https://gh-proxy.com/*",
@@ -28,9 +33,11 @@
     "https://gh.api.99988866.xyz/*",
     "https://ghproxy.1888866.xyz/*",
     "https://ghproxy.cc/*",
-    "https://gh-proxy.vercel.app/*"
+    "https://gh-proxy.vercel.app/*",
+    "https://raw.githubusercontent.com/*",
+    "https://objects.githubusercontent.com/*",
+    "https://release-assets.githubusercontent.com/*"
   ],
-  "optional_host_permissions": ["https://*/*", "http://*/*"],
   "background": {
     "service_worker": "background.js"
   },
@@ -63,15 +70,39 @@
   "options_page": "options.html",
   "content_scripts": [
     {
-      "matches": ["https://pickcat.dao3.fun/*"],
-      "js": ["content.js"],
-      "css": ["site-skin.css"],
+      "matches": [
+        "https://shequ.pickcat.com/*",
+        "https://pickcat.dao3.fun/*"
+      ],
+      "js": [
+        "content.js",
+        "union-client.js"
+      ],
+      "css": [
+        "site-skin.css"
+      ],
       "run_at": "document_start"
+    },
+    {
+      "matches": [
+        "https://pua.dao5.fun/*"
+      ],
+      "js": [
+        "union-client.js"
+      ],
+      "run_at": "document_start"
+    }
+  ],
+  "minimum_chrome_version": "120",
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "pickcat-union/probe.json",
+        "union.json"
+      ],
+      "matches": [
+        "https://pua.dao5.fun/*"
+      ]
     }
   ]
 }
-
-
-
-
-

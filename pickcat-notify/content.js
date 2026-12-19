@@ -884,12 +884,15 @@ function paintBackButtons() {
     if (!skinOn) return;
     const t = e.target;
     if (!t || !t.closest) return;
+    /* 菜单项、头像按钮、带 aria-haspopup 的触发器不是跳转，别给入场淡入 */
+    if (t.closest('[role="menu"], [data-reka-menu-content], [role^="menuitem"], [aria-haspopup]')) return;
     const ctl = t.closest('button, [role="button"]');
     if (!ctl) return;
     if (ctl.closest('a[href]')) return;
-    const from = location.href;
+    /* 只认路径变了才算换页；只改 ?query/#hash 的页签、筛选不再整页淡一下 */
+    const fromPath = location.pathname;
     window.setTimeout(function () {
-      if (location.href !== from) playEnter();
+      if (location.pathname !== fromPath) playEnter();
     }, 300);
   }, true);
 }
@@ -915,8 +918,10 @@ function paintSoft() {
     if (!skinOn) return;
     const t = e.target;
     if (!t || !t.closest) return;
-    /* 页签、分段控件里的按钮、筛选条：这些按下去只换列表，不换骨架 */
-    const hit = t.closest('[role="tab"], button[data-state], .pcl-seg button, [data-pcl-soft]');
+    /* 只认真正的页签/分段/筛选条；以前用 button[data-state] 会把头像菜单、
+       主题菜单、开关这些普通按钮也算进来，点一下就整页淡一下，看着像闪屏。 */
+    if (t.closest('[role="menu"], [data-reka-menu-content], [aria-haspopup]')) return;
+    const hit = t.closest('[role="tab"]:not([aria-haspopup]), .pcl-seg button, [data-pcl-soft]');
     if (!hit) return;
     /* 页签本身就是 <a>（会跳路由）的那种交给 bridgeGo 的轻推移，别双份 */
     if (hit.closest('a[href]')) return;

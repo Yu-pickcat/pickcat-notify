@@ -1,0 +1,79 @@
+{
+  "union": "pickcat-adds-union",
+  "spec": "1.0",
+  "pluginId": "shequ.pickcat.notify",
+  "publisherId": "kh_68047945",
+  "name": {
+    "zh-CN": "pickcat 通知",
+    "en": "Pickcat Notify"
+  },
+  "version": "2.9.2",
+  "extensionIds": [],
+  "compat": {
+    "pickcat": ">=1.0.0 <3.0.0",
+    "browsers": [
+      "chrome>=120",
+      "edge>=120"
+    ]
+  },
+  "capabilities": [
+    "panel",
+    "inject-ui"
+  ],
+  "handshake": true,
+  "probePath": "/pickcat-union/probe.json",
+  "permissionsRationale": {
+    "alarms": "本机定时调度未读检查与联盟注册表刷新，不唤醒后台开窗",
+    "notifications": "弹出谁赞了你、回复了哪一楼的系统通知",
+    "storage": "保存设置、通知历史、静音名单与联盟安装令牌，只存本机",
+    "hosts": {
+      "https://shequ.pickcat.com/*": "读取未读消息与通知列表用于提醒",
+      "https://pickcat.dao3.fun/*": "旧域，仅 301 跳转到新域，保留兼容",
+      "https://pua.dao5.fun/*": "联盟握手、令牌注册与兼容注册表",
+      "https://github.com/*": "拉取扩展更新包",
+      "https://api.github.com/*": "查询最新版本与校验摘要",
+      "https://ghproxy.net/*": "更新包备用加速线路",
+      "https://ghfast.top/*": "更新包备用加速线路",
+      "https://gh-proxy.com/*": "更新包备用加速线路",
+      "https://ghproxy.cn/*": "更新包备用加速线路",
+      "https://gh-proxy.net/*": "更新包备用加速线路",
+      "https://ghps.cc/*": "更新包备用加速线路",
+      "https://gh.ddlc.top/*": "更新包备用加速线路",
+      "https://github.moeyy.xyz/*": "更新包备用加速线路",
+      "https://gh.llkk.cc/*": "更新包备用加速线路",
+      "https://gh.6yit.com/*": "更新包备用加速线路",
+      "https://gh.h233.eu.org/*": "更新包备用加速线路",
+      "https://gh-proxy.llycloud.com/*": "更新包备用加速线路",
+      "https://ghproxy.cfd/*": "更新包备用加速线路",
+      "https://gh-proxy.org/*": "更新包备用加速线路",
+      "https://gh-proxy.vercel.app/*": "更新包备用加速线路",
+      "https://gh.api.99988866.xyz/*": "更新包备用加速线路",
+      "https://ghproxy.1888866.xyz/*": "更新包备用加速线路",
+      "https://ghproxy.cc/*": "更新包备用加速线路",
+      "https://raw.githubusercontent.com/*": "备用版本检查，读取仓库里的 manifest.json",
+      "https://objects.githubusercontent.com/*": "GitHub Release 附件下载跳转后的实际文件地址",
+      "https://release-assets.githubusercontent.com/*": "GitHub Release 附件下载跳转后的实际文件地址",
+      "https://ghproxy.org/*": "更新包备用加速线路"
+    }
+  },
+  "unionClient": {
+    "version": "1.0.0",
+    "protocol": "PCP-1",
+    "handshake": true,
+    "registerEndpoint": "/api/v1/presence/register",
+    "registryEndpoint": "/api/v1/union/registry"
+  },
+  "update": {
+    "channel": "github",
+    "url": "https://github.com/Yu-pickcat/pickcat-notify/releases/tag/v2.9.2"
+  },
+  "links": {
+    "homepage": "https://github.com/Yu-pickcat/pickcat-notify",
+    "support": "https://github.com/Yu-pickcat/pickcat-notify/issues",
+    "privacyPolicy": "https://github.com/Yu-pickcat/pickcat-notify/blob/main/pickcat-notify/%E5%AE%89%E8%A3%85%E8%AF%B4%E6%98%8E.md"
+  },
+  "changelog": [
+    "2.9.2：自动更新改为扩展自己写目录——设置页授权一次扩展文件夹，之后点「安装更新」校验 SHA-256 后解压覆盖并自动重载，设置页拆成「自动检查更新」与「安装一步到位」两栏，开关默认关闭、打开后每 6 小时查一次新版；去掉会被杀软拦截的 .cmd 与计划任务方案，权限只剩闹钟、通知、本地存储；修复猫衣皮肤把页面内容位置和圆角改坏的问题；引导页新增「去设置」，直接定位到自动更新那一栏",
+    "2.9.1：适配 shequ.pickcat.com 新域名（旧域 301 兼容），对齐联盟规范 PCP-1：握手、令牌注册、探针；新增设置页检查更新、多线路探测下载并校验 SHA-256"
+  ]
+}

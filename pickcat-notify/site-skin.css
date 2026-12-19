@@ -27,18 +27,16 @@ html.pcl-skin:not(.dark) {
 /* ---------- 2. 圆角：跟扩展同一把尺子 ---------- */
 
 
-html.pcl-skin .rounded-xl { border-radius: 22px; }
-html.pcl-skin .rounded-lg { border-radius: 16px; }
-html.pcl-skin .rounded-md { border-radius: 10px; }
-html.pcl-skin .rounded-sm { border-radius: 8px; }
+/* 站点工具类圆角不再整体改写：只把一级卡片抬一档（见下一节），
+   其它 rounded-lg / md / sm 用站点自己的值，避免相邻块接缝错位。 */
 
 /* ---------- 3. 一层：卡片实底 ---------- */
 
 
 html.pcl-skin [class*="bg-(--ui-card-translucent)"] {
   position: relative;
-  /* 卡片圆角再提一档：24 在大卡上还是偏"硬"，28 才是 MagicOS 那种软边 */
-  border-radius: 28px !important;
+  /* 圆角一律用站点自己的值。以前这里统一抬到 28，站点本来贴在一起、
+     共用一条边的卡片就被各自削成大圆角，中间露出一条条缝。 */
   transition: background-color .18s ease, box-shadow .18s ease;
 }
 
@@ -275,8 +273,7 @@ html.pcl-skin .pcl-veil {
    这里全归到一级卡的色上，只靠深浅和描边分层，不再出现第二种灰。 */
 
 
-html.pcl-skin [class~="bg-default"]:not(html):not(body),
-html.pcl-skin footer[class] {
+html.pcl-skin [class~="bg-default"]:not(html):not(body) {
   background-color: var(--ui-card-translucent) !important;
   background-image: none !important;
 }
@@ -513,12 +510,16 @@ html.pcl-skin {
   --pcl-ring: inset 0 0 0 1px rgba(17, 19, 26, .06);
   --pcl-shadow: 0 1px 3px rgba(17, 19, 26, .07), 0 14px 30px -20px rgba(17, 19, 26, .35);
   --pcl-surface: #FFFFFF;
+  --pcl-head-bg: rgba(255, 255, 255, .72);
+  --pcl-menu-bg: rgba(255, 255, 255, .72);
 }
 
 html.pcl-skin.dark {
   --pcl-ring: inset 0 0 0 1px rgba(255, 255, 255, .08);
   --pcl-shadow: 0 2px 6px rgba(0, 0, 0, .45), 0 16px 34px -22px rgba(0, 0, 0, .95);
   --pcl-surface: #1A1B20;
+  --pcl-head-bg: rgba(24, 25, 30, .66);
+  --pcl-menu-bg: rgba(30, 31, 37, .68);
 }
 
 @media (max-width: 1023px) {
@@ -530,22 +531,22 @@ html.pcl-skin.dark {
 
 /* 桌面顶栏：一条悬浮卡，只留一条真的顶栏（带站点链接的那条）。
    只在桌面档生效——手机那条 header 是压在封面图上的，白字透明底，
-   皮肤一给它上实底就成了"白底白字"，整条顶栏看不见。 */
+   皮肤一给它上实底就成了"白底白字"，整条顶栏看不见。
+   用 sticky 不用 fixed：sticky 仍然占着原来那 64px 的位置，
+   页面内容一点都不会因为换肤而上下移动。 */
 @media (min-width: 1024px) {
 html.pcl-skin header:has(a[href]) {
-  position: fixed !important;
+  position: sticky !important;
   z-index: 60 !important;
   top: var(--pcl-head-top) !important;
-  left: 10px !important;
-  right: 10px !important;
   width: auto !important;
-  margin: 0 !important;
+  margin: 0 10px !important;
   border: 0 !important;
   border-radius: 26px !important;
-  background-color: var(--pcl-surface) !important;
+  background-color: var(--pcl-head-bg) !important;
   background-image: none !important;
-  -webkit-backdrop-filter: none !important;
-  backdrop-filter: none !important;
+  -webkit-backdrop-filter: blur(22px) saturate(180%) !important;
+  backdrop-filter: blur(22px) saturate(180%) !important;
   box-shadow: var(--pcl-ring), var(--pcl-shadow) !important;
 }
 
@@ -574,16 +575,10 @@ html.pcl-skin header:has(a[href]) > * {
   }
 }
 
-/* 顶栏浮起来之后不再占布局位置，滚动容器自己让出那段高度。
-   以前靠 JS 插一个等高 div，第一帧还没插进去，内容就贴在顶上；
-   改成给滚动容器直接留白，第一帧就是对的。
-   只在桌面档留白——手机顶栏不悬浮，它自己占着布局位置，
-   再留 68px 就成顶上一条空带。 */
-@media (min-width: 1024px) {
-html.pcl-skin .v3-scroll-body {
-  padding-top: var(--pcl-head-pad) !important;
-}
-}
+/* 顶栏改成 sticky 之后仍然占位，滚动容器与 main 都不需要再垫任何留白。
+   以前这里给 .v3-scroll-body 垫顶栏高度，结果把页面里所有同名嵌套滚动容器
+   （贡献热力图、卡片内列表）也一起垫了 80px，卡片中间凭空多一大片空白。 */
+
 
 /* 手机顶栏：位置、底色都交还站点，只把它的模糊加厚一档，
    让人从下面滚过去的时候能看出是一层玻璃，而不是一块白板。 */
@@ -671,11 +666,11 @@ html.pcl-vt-soft::view-transition-image-pair(root) {
 
 /* 不走 View Transitions 的那种小变动（点分段页签、切筛选）：内容只淡一下 */
 html.pcl-skin body.pcl-soft main {
-  animation: pcl-soft-fade .26s cubic-bezier(.22, .9, .28, 1) both;
+  animation: pcl-soft-fade .22s cubic-bezier(.22, .9, .28, 1) both;
 }
 
 @keyframes pcl-soft-fade {
-  from { opacity: .72; }
+  from { opacity: .88; }
   to   { opacity: 1; }
 }
 
@@ -712,7 +707,7 @@ html.pcl-skin header:has(a[href]) button span {
    站点给它的圆角只有 16、没有影子，跟其它一级卡片不是一把尺子。
    这里把它拉回 24、补上同一圈描边和双层影——和列表卡片、悬浮顶栏同一套。 */
 html.pcl-skin [class~="bg-default"]:has(form) {
-  border-radius: 28px !important;
+  border-radius: var(--pcl-r-card) !important;
   background-color: var(--pcl-surface) !important;
   box-shadow: var(--pcl-ring), var(--pcl-shadow) !important;
 }
@@ -721,12 +716,7 @@ html.pcl-skin:not(.dark) [class~="bg-default"]:has(form) {
   background-color: #FFFFFF !important;
 }
 
-/* 输入框统一 12 圆角、等高一档，两个框的宽度本来就一致，只统一边角 */
-html.pcl-skin input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
-html.pcl-skin textarea,
-html.pcl-skin select {
-  border-radius: 12px !important;
-}
+/* 输入框圆角也交还站点：这里再套一层 12 会把站点的胶囊搜索框改成方块 */
 
 
 /* ---------- 21. 移动顶栏再收一档 ----------
@@ -929,47 +919,16 @@ html.pcl-skin {
   --pcl-r-bar: 999px;
 }
 
-/* 站点在 main 上那 24px 会和滚动容器的让位叠加，这一层只用来补差额 */
-html.pcl-skin main {
-  padding-top: 0 !important;
-}
+/* main 上那 24px 是站点自己的呼吸，皮肤一律不动：顶栏 sticky 占位，
+   内容原本在哪就还在哪，换肤不挪位置。 */
 
-/* 具体页面：站点自己还加了 padding / 整块下移，按路由单独归位 */
-
-
-/* 发帖页首块会贴到顶栏上，补 2px 让它和别的页同一条线 */
-html.pcl-skin[data-pcl-route^="/forum/editor"] main {
-  padding-top: 2px !important;
-}
-
-/* 圆角分档落地：输入类 10、正文/表格/行 0、标签 6、图片 12 */
-html.pcl-skin main input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
-html.pcl-skin main select,
-html.pcl-skin main [class*="rounded-md"][class*="border"] {
+/* 圆角只落在真正的输入控件上。
+   以前这里还顺手改了表格单元格、图片、带描边的块、rounded-full 的标签，
+   结果站点本来连成一片的东西（列表行、表格、贴边的图、分段控件）
+   被单独削了角，接缝处就露出一条一条的缺口。这些一律交还站点。 */
+html.pcl-skin main input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]),
+html.pcl-skin main select {
   border-radius: var(--pcl-r-ctl) !important;
-}
-
-html.pcl-skin main textarea,
-html.pcl-skin main [contenteditable="true"] {
-  border-radius: var(--pcl-r-row) !important;
-}
-
-html.pcl-skin main table,
-html.pcl-skin main td,
-html.pcl-skin main th,
-html.pcl-skin main tr {
-  border-radius: var(--pcl-r-row) !important;
-}
-
-/* 话题 / 标签 / 徽章：小胶囊，不借卡片半径 */
-html.pcl-skin main [class*="rounded-full"][class*="text-"] {
-  border-radius: var(--pcl-r-chip) !important;
-}
-
-/* 图片与视频容器 */
-html.pcl-skin main img,
-html.pcl-skin main video {
-  border-radius: var(--pcl-r-media) !important;
 }
 
 /* ---------- 30. 设置里那几个可调项（默认值都等于"现在的样子"） ---------- */
@@ -981,11 +940,7 @@ html.pcl-skin {
 /* 外壳直角：列表行、表格、输入框、标签一律 0，只留卡片和浮层 */
 html.pcl-skin.pcl-square main input:not([type="checkbox"]):not([type="radio"]),
 html.pcl-skin.pcl-square main select,
-html.pcl-skin.pcl-square main textarea,
-html.pcl-skin.pcl-square main table,
-html.pcl-skin.pcl-square main td,
-html.pcl-skin.pcl-square main th,
-html.pcl-skin.pcl-square main [class*="rounded-full"][class*="text-"] {
+html.pcl-skin.pcl-square main textarea {
   border-radius: 0 !important;
 }
 
@@ -1038,4 +993,51 @@ html.pcl-skin.pcl-r32 { --pcl-r-card: 32px; }
 }
 @media (max-width: 1023px) {
   .pcl-toast { left: 3vw; right: 3vw; bottom: calc(88px + 2vh); width: auto; min-width: 0; max-width: none; }
+}
+
+/* ---------- 25. 玻璃顶栏 / 头像二级菜单 / 卡片内滚动容器 ----------
+   顶栏与菜单改成半透明 + 高斯模糊；菜单项统一 14px 圆角与 40px 高度。
+   只挑站点 Reka 菜单本体，不动别家扩展的浮层。 */
+html.pcl-skin [role="menu"][data-reka-menu-content],
+html.pcl-skin [role="menu"] {
+  background-color: var(--pcl-menu-bg) !important;
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, .28), rgba(255, 255, 255, 0) 42%) !important;
+  -webkit-backdrop-filter: blur(26px) saturate(180%) !important;
+  backdrop-filter: blur(26px) saturate(180%) !important;
+  border-radius: 22px !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, .45),
+    inset 0 0 0 1px rgba(17, 19, 26, .08),
+    0 20px 46px -22px rgba(19, 21, 30, .42) !important;
+  padding: 6px !important;
+  overflow: hidden !important;
+}
+
+html.pcl-skin.dark [role="menu"][data-reka-menu-content],
+html.pcl-skin.dark [role="menu"] {
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, .10), rgba(255, 255, 255, 0) 42%) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, .14),
+    inset 0 0 0 1px rgba(255, 255, 255, .10),
+    0 22px 50px -24px rgba(0, 0, 0, .9) !important;
+}
+
+html.pcl-skin [role="menu"] [role="group"],
+html.pcl-skin [data-reka-menu-content] [role="group"] {
+  padding: 0 !important;
+}
+
+html.pcl-skin [role="menu"] [role^="menuitem"],
+html.pcl-skin [data-reka-menu-content] [role^="menuitem"] {
+  border-radius: 14px !important;
+  min-height: 40px !important;
+  padding: 8px 12px !important;
+  font-size: 14px !important;
+  line-height: 20px !important;
+  gap: 10px !important;
+}
+
+html.pcl-skin [role="menu"] [role="separator"] {
+  margin: 4px 8px !important;
+  opacity: .6;
 }

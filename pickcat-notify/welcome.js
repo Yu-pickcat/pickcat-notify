@@ -4,6 +4,7 @@ const el = {
   status: document.getElementById('status'),
   check: document.getElementById('check'),
   login: document.getElementById('login'),
+  toOptions: document.getElementById('toOptions'),
   close: document.getElementById('close')
 };
 
@@ -74,6 +75,10 @@ el.check.addEventListener('click', async function () {
 
 el.login.addEventListener('click', function () {
   send({ type: 'PC_OPEN' });
+});
+
+el.toOptions.addEventListener('click', function () {
+  chrome.tabs.create({ url: chrome.runtime.getURL('options.html#auto') });
 });
 
 el.close.addEventListener('click', function () {

@@ -69,7 +69,7 @@ function markChips() {
 function openCenter(f) {
   const CENTER_TABS = ['mention', 'reply', 'like', 'system'];
   let tab = CENTER_TABS.indexOf(f) >= 0 ? f : (f === 'follow' ? 'system' : '');
-  let url = 'https://pickcat.dao3.fun/notifications';
+  let url = 'https://shequ.pickcat.com/notifications';
   if (tab) url += '?tab=' + tab;
   send({ type: 'PC_OPEN_URL', url: url });
 }

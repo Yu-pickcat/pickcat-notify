@@ -97,25 +97,33 @@ const el = {
   weekPreviewClose: document.getElementById('weekPreviewClose'),
   weekPreviewSave: document.getElementById('weekPreviewSave'),
   verNow: document.getElementById('verNow'),
-  updDot: document.getElementById('updDot'),
-  updStatus: document.getElementById('updStatus'),
   checkUpdate: document.getElementById('checkUpdate'),
-  goDownload: document.getElementById('goDownload'),
-  openExt: document.getElementById('openExt'),
-  updDl: document.getElementById('updDl'),
-  updFill: document.getElementById('updFill'),
-  updPct: document.getElementById('updPct'),
-  updMsg: document.getElementById('updMsg'),
-  updSpeed: document.getElementById('updSpeed'),
-  updHint: document.getElementById('updHint')
+  updHint: document.getElementById('updHint'),
+  autoHelper: document.getElementById('autoHelper')
 };
 
 let settings = null;
 
 function send(msg) {
-  return new Promise(function (resolve) {
-    chrome.runtime.sendMessage(msg, function (resp) {
-      resolve(resp || {});
+  /* 刚升级完的那一下，旧的后台进程可能正好在换班，端口会先关掉；
+     这种不是错误，重发一次就好，免得控制台里冒一条红字 */
+  function once() {
+    return new Promise(function (resolve) {
+      chrome.runtime.sendMessage(msg, function (resp) {
+        const err = chrome.runtime.lastError;
+        resolve(err ? { __retry: true } : (resp || {}));
+      });
+    });
+  }
+  return once().then(function (r) {
+    if (!r || !r.__retry) return r;
+    return new Promise(function (resolve) {
+      setTimeout(function () {
+        chrome.runtime.sendMessage(msg, function (resp) {
+          void chrome.runtime.lastError;
+          resolve(resp || {});
+        });
+      }, 120);
     });
   });
 }
@@ -2161,27 +2169,7 @@ const mf = chrome.runtime.getManifest();
 el.ver.textContent = mf.version_name || ('v' + mf.version);
 if (el.verNow) el.verNow.textContent = mf.version_name || ('v' + mf.version);
 
-/* ---------- 版本与更新（设置页里直接查，参考 PICKCAT Plus） ---------- */
-
-let updateState = null;
-let updateDl = null;
-
-/* 状态点 + 状态文字一起变：绿点=已最新，红点=查失败，灰点=有新版本/还没查 */
-function setUpdLook(dot, status) {
-  if (el.updDot) el.updDot.className = 'dot' + (dot ? ' ' + dot : '');
-  if (el.updStatus) el.updStatus.className = 'upd-status' + (status ? ' ' + status : '');
-}
-
-/* 上次检查离现在多久：让卡片上有个时间锚点，不用再猜结果是不是很久以前的 */
-function agoText(t) {
-  if (!t) return '';
-  const d = Date.now() - t;
-  if (d < 60 * 1000) return '刚刚';
-  if (d < 60 * 60 * 1000) return Math.round(d / 60000) + ' 分钟前';
-  if (d < 24 * 60 * 60 * 1000) return Math.round(d / 3600000) + ' 小时前';
-  return Math.round(d / 86400000) + ' 天前';
-}
-
+/* ---------- 版本与更新：只留一条状态 + 一个开关，够了 ---------- */
 function fmtBytes(n) {
   const v = Number(n) || 0;
   if (v < 1024) return v + ' B';
@@ -2189,246 +2177,180 @@ function fmtBytes(n) {
   return (v / 1024 / 1024).toFixed(1) + ' MB';
 }
 
-function fmtSpeed(bps) {
-  const v = Number(bps) || 0;
-  if (!v) return '';
-  if (v < 1024) return Math.round(v) + ' B/s';
-  if (v < 1024 * 1024) return (v / 1024).toFixed(1) + ' KB/s';
-  return (v / 1024 / 1024).toFixed(1) + ' MB/s';
+refreshDiag(true);
+
+
+/* ---------- 版本与更新：一个开关 + 两条状态 ---------- */
+const autoEl = {
+  sw: document.getElementById('swAutoUpdate'),
+  dot: document.getElementById('autoDot'),
+  status: document.getElementById('autoStatus'),
+  check: document.getElementById('checkUpdate'),
+  install: document.getElementById('autoInstall'),
+  pick: document.getElementById('autoPick'),
+  dirName: document.getElementById('dirName'),
+  dl: document.getElementById('autoDl'),
+  fill: document.getElementById('autoFill'),
+  pct: document.getElementById('autoPct'),
+  msg: document.getElementById('autoMsg')
+};
+let autoBusy = false;
+let autoInfo = null;      // { latest, assetUrl, digest }
+let dirOk = false;        // 扩展目录授权还能不能写
+let autoFlash = null;     // 手动操作后的即时反馈，几秒内别被轮询刷掉
+
+function fmtSecAgo(ts) {
+  if (!ts) return '';
+  const s = Math.round((Date.now() - ts) / 1000);
+  if (s < 60) return s + ' 秒前';
+  if (s < 3600) return Math.round(s / 60) + ' 分钟前';
+  if (s < 86400) return Math.round(s / 3600) + ' 小时前';
+  return Math.round(s / 86400) + ' 天前';
 }
 
-function paintDownload() {
-  if (!el.updDl) return;
-  if (!updateDl) {
-    el.updDl.classList.remove('show', 'bad');
-    return;
-  }
-  el.updDl.classList.add('show');
-  el.updDl.classList.toggle('bad', updateDl.phase === 'error');
-  const pct = updateDl.percent == null ? null : Math.max(0, Math.min(100, Math.round(updateDl.percent)));
-  el.updPct.textContent = updateDl.phase === 'error' ? '失败' : (pct == null ? '—' : pct + '%');
-  el.updFill.style.width = (pct == null ? 0 : pct) + '%';
-  el.updMsg.textContent = updateDl.message || '正在准备…';
-  el.updSpeed.textContent = updateDl.speed ? fmtSpeed(updateDl.speed) : '';
-  if (el.updHint) {
-    const ok = updateDl.phase === 'done';
-    el.updHint.classList.toggle('show', ok);
-  }
+function setStatus(text, kind) {
+  autoEl.status.textContent = text;
+  autoEl.status.className = 'upd-status' + (kind ? ' ' + kind : '');
 }
 
-function paintUpdate() {
-  if (!updateState) {
-    setUpdLook('', '');
-    el.updStatus.textContent = '解压加载的扩展不会自动更新，可以在这里手动查一次';
-    el.goDownload.style.display = 'none';
-    el.openExt.style.display = 'none';
-    return;
-  }
-  const r = updateState;
-  if (r.checking) {
-    setUpdLook('', '');
-    el.updStatus.textContent = '正在检查…';
-    el.checkUpdate.disabled = true;
-    el.checkUpdate.textContent = '检查中…';
-    el.goDownload.style.display = 'none';
-    el.openExt.style.display = 'none';
-    return;
-  }
-  el.checkUpdate.disabled = false;
-  if (!r.ok) {
-    setUpdLook('bad', 'bad');
-    el.updStatus.textContent = r.error || '检查失败，稍后再试';
-    el.checkUpdate.textContent = '重试';
-    el.goDownload.style.display = 'none';
-    el.openExt.style.display = 'none';
-    return;
-  }
-  if (r.hasNew) {
-    setUpdLook('', 'new');
-    const canVerify = !!(r.asset && r.asset.digest);
-    el.updStatus.textContent = '有新版本 v' + r.latest + ' 可用（当前 v' + r.local + '）'
-      + (r.cached && agoText(r.at) ? ' · ' + agoText(r.at) + '查过' : '')
-      + (canVerify ? '' : ' · 这个版本没有校验摘要');
-    if (r.downloading) {
-      el.checkUpdate.disabled = true;
-      el.checkUpdate.textContent = '下载中…';
-      el.goDownload.style.display = 'none';
-    } else {
-      el.checkUpdate.textContent = '再检查一次';
-      el.goDownload.style.display = '';
-      el.goDownload.disabled = false;
-      el.goDownload.textContent = canVerify ? (r.verified ? '重新下载' : '下载并校验') : '去下载新版';
-    }
-    el.openExt.style.display = r.verified ? '' : 'none';
-    return;
-  }
-  setUpdLook('ok', '');
-  el.updStatus.textContent = '已是最新版本（v' + r.local + '）'
-    + (agoText(r.at) ? ' · ' + agoText(r.at) + '查过' : '');
-  el.checkUpdate.textContent = '再检查一次';
-  el.goDownload.style.display = 'none';
-  el.openExt.style.display = 'none';
+function paintProg(p) {
+  if (!p) { autoEl.dl.style.display = 'none'; return; }
+  autoEl.dl.style.display = 'block';
+  autoEl.pct.textContent = p.phase === 'write' ? (p.files ? p.files + ' 个文件' : '写入中') : (p.phase === 'verify' ? '校验中' : '下载中');
+  autoEl.fill.style.width = p.phase === 'write' ? '100%' : '60%';
+  autoEl.msg.textContent = p.ver ? ('v' + p.ver) : '';
 }
 
-async function doCheckUpdate(force) {
-  const previous = updateState;
-  updateState = { checking: true };
-  paintUpdate();
+async function refreshDir() {
   try {
-    const r = await send({ type: 'PC_CHECK_UPDATE', force: !!force });
-    updateState = r && r.local ? r : { ok: false, error: '后台没响应，稍后再试' };
-    if (previous && previous.verified && updateState.latest === previous.latest) {
-      updateState.verified = true;
-      updateState.verifiedVersion = previous.verifiedVersion;
-      updateState.digest = previous.digest;
-    }
-  } catch (e) {
-    updateState = { ok: false, error: String((e && e.message) || e) };
-  }
-  paintUpdate();
+    const st = await window.NotifyInstaller.saved();
+    dirOk = !!(st && st.ok);
+    if (autoEl.dirName) autoEl.dirName.textContent = dirOk ? (st.name || '已连接') : '未连接';
+  } catch (e) { dirOk = false; if (autoEl.dirName) autoEl.dirName.textContent = '未连接'; }
+  if (autoEl.pick) autoEl.pick.textContent = dirOk ? '换目录' : '选扩展目录';
 }
 
-function saveZipBlob(result) {
-  const binary = atob(result.base64);
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-  const blob = new Blob([bytes], { type: 'application/zip' });
-  const url = URL.createObjectURL(blob);
-  const filename = result.filename || 'pickcat-notify.zip';
-  return new Promise(function (resolve) {
-    function fallback() {
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = filename;
-      a.style.display = 'none';
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      setTimeout(function () { URL.revokeObjectURL(url); }, 120000);
-      resolve({ ok: false, fallback: true });
-    }
-    if (!chrome.downloads || typeof chrome.downloads.download !== 'function') {
-      fallback();
+async function refreshAuto() {
+  if (autoBusy) return;
+  try {
+    const r = await send({ type: 'PC_AUTO_GET' });
+    if (!r || !r.ok) return;
+    const st = r.state || {};
+    if (autoEl.sw) autoEl.sw.classList.toggle('on', !!st.enabled);
+    autoInfo = st.latest && st.assetUrl ? { latest: st.latest, assetUrl: st.assetUrl, digest: st.digest } : null;
+    if (autoFlash && Date.now() - autoFlash.at < 6000) {
+      setStatus(autoFlash.text, autoFlash.kind);
+      if (autoEl.install) autoEl.install.style.display = autoInfo ? '' : 'none';
+      if (autoEl.dot) autoEl.dot.className = 'dot' + (st.enabled ? ' ok' : '');
+      await refreshDir();
       return;
     }
-    try {
-      chrome.downloads.download({
-        url: url,
-        filename: filename,
-        conflictAction: 'overwrite',
-        saveAs: false
-      }, function (downloadId) {
-        if (chrome.runtime.lastError || downloadId == null) {
-          fallback();
-          return;
-        }
-        setTimeout(function () { URL.revokeObjectURL(url); }, 120000);
-        resolve({ ok: true, id: downloadId });
-      });
-    } catch (e) {
-      fallback();
+    if (st.latest) {
+      setStatus('有新版 v' + st.latest, 'new');
+      if (autoEl.install) autoEl.install.style.display = '';
+    } else {
+      setStatus(st.lastCheck ? (fmtSecAgo(st.lastCheck) + '查过') : '未检查');
+      if (autoEl.install) autoEl.install.style.display = 'none';
     }
-  });
+    if (autoEl.dot) autoEl.dot.className = 'dot' + (st.enabled ? ' ok' : '');
+    if (st.lastError) setStatus('上次出错：' + st.lastError, 'bad');
+    await refreshDir();
+  } catch (e) { /* 设置页关掉时忽略 */ }
 }
 
-async function startUpdateDownload() {
-  if (!updateState || !updateState.hasNew || updateDl && updateDl.busy) return;
-  if (!updateState.asset || !updateState.asset.digest) {
-    send({ type: 'PC_OPEN_URL', url: updateState.url || 'https://github.com/Yu-pickcat/pickcat-notify/releases' });
-    return;
+/* 手动点「检查更新」查一次；开了开关才定时查，默认关 */
+(function () {
+  if (autoEl.sw) {
+    autoEl.sw.addEventListener('click', async function () {
+      const next = !autoEl.sw.classList.contains('on');
+      autoEl.sw.classList.toggle('on', next);
+      autoBusy = true;
+      setStatus(next ? '检查中…' : '未检查');
+      await send({ type: 'PC_AUTO_SET', enabled: next });
+      autoBusy = false;
+      refreshAuto();
+    });
   }
-  updateDl = { busy: true, phase: 'probe', percent: null, message: '正在测试下载线路…', startedAt: Date.now(), lastAt: 0, lastBytes: 0 };
-  updateState.downloading = true;
-  paintUpdate();
-  paintDownload();
-  const r = await send({ type: 'PC_DOWNLOAD_UPDATE' });
-  if (!r || !r.ok) {
-    updateDl = { busy: false, phase: 'error', percent: updateDl && updateDl.percent, message: (r && r.error) || '下载失败，稍后再试' };
-    updateState.downloading = false;
-    paintUpdate();
-    paintDownload();
-    return;
-  }
-  const saved = await saveZipBlob(r);
-  const shortDigest = String(r.digest || '').replace(/^sha256:/i, '').slice(0, 16);
-  updateDl = {
-    busy: false,
-    phase: 'done',
-    percent: 100,
-    message: '校验通过 · ' + (r.channel || 'GitHub') + ' · ' + fmtBytes(r.bytes)
-      + (shortDigest ? ' · SHA-256 ' + shortDigest + '…' : '')
-      + (saved && saved.ok ? ' · 已保存' : ' · 已交给浏览器'),
-    speed: ''
-  };
-  updateState.downloading = false;
-  updateState.verified = true;
-  updateState.verifiedVersion = r.version;
-  updateState.digest = r.digest;
-  if (el.updHint) {
-    el.updHint.textContent = (saved && saved.ok
-      ? '文件已保存到下载文件夹。'
-      : '下载栏没有出现文件时，请再点「重新下载」。')
-      + (shortDigest ? 'SHA-256 已匹配（' + shortDigest + '…）。' : '')
-      + '浏览器不允许扩展改写自己的安装目录：解压 ZIP，覆盖原扩展文件夹，再在扩展管理页点「重新加载」。';
-  }
-  paintUpdate();
-  paintDownload();
-}
 
-async function openExtensions() {
-  const r = await send({ type: 'PC_OPEN_EXTENSIONS' });
-  if (!r || !r.ok) {
-    if (el.updHint) {
+  if (autoEl.check) {
+    autoEl.check.addEventListener('click', async function () {
+      if (autoBusy) return;
+      autoBusy = true;
+      autoEl.check.disabled = true;
+      setStatus('检查中…');
+      paintProg(null);
+      const r = await Promise.race([
+        send({ type: 'PC_AUTO_CHECK' }),
+        new Promise(function (res) { setTimeout(function () { res({ ok: false }); }, 20000); })
+      ]);
+      autoBusy = false;
+      autoEl.check.disabled = false;
+      if (r && r.ok && r.hasUpdate) {
+        autoInfo = { latest: r.latest, assetUrl: r.assetUrl, digest: r.digest };
+        autoFlash = { text: '有新版 v' + r.latest, kind: 'new', at: Date.now() };
+        if (autoEl.install) autoEl.install.style.display = '';
+      } else if (r && r.ok) {
+        autoFlash = { text: '已是最新', kind: '', at: Date.now() };
+      } else {
+        autoFlash = { text: '检查失败', kind: 'bad', at: Date.now() };
+      }
+      setStatus(autoFlash.text, autoFlash.kind);
+      refreshDir();
+    });
+  }
+
+  if (autoEl.pick) {
+    autoEl.pick.addEventListener('click', async function () {
       el.updHint.classList.add('show');
-      el.updHint.textContent = (r && r.error) || '请手动打开 chrome://extensions/ 或 edge://extensions/';
-    }
+      el.updHint.textContent = '选扩展目录本身（里面有 manifest.json 的那个文件夹）。';
+      const r = await window.NotifyInstaller.pick();
+      if (r && r.ok) {
+        el.updHint.classList.remove('show');
+        await refreshDir();
+      } else if (r && r.error === 'cancelled') {
+        el.updHint.textContent = '取消了，没选目录。';
+      } else {
+        el.updHint.textContent = (r && r.error) || '没选成。';
+      }
+    });
   }
-}
 
-if (el.checkUpdate) {
-  el.checkUpdate.addEventListener('click', function () { doCheckUpdate(true); });
-}
-if (el.goDownload) {
-  el.goDownload.addEventListener('click', function () {
-    if (updateState && updateState.hasNew) startUpdateDownload();
-    else send({ type: 'PC_OPEN_URL', url: (updateState && updateState.url) || 'https://github.com/Yu-pickcat/pickcat-notify/releases' });
-  });
-}
-if (el.openExt) {
-  el.openExt.addEventListener('click', openExtensions);
-}
+  if (autoEl.install) {
+    autoEl.install.addEventListener('click', async function () {
+      if (autoBusy) return;
+      if (!autoInfo) { setStatus('先点「检查更新」', 'bad'); return; }
+      if (!dirOk) {
+        const pr = await window.NotifyInstaller.pick();
+        if (!pr || !pr.ok) { return; }
+        await refreshDir();
+        if (!dirOk) return;
+      }
+      autoBusy = true;
+      autoEl.install.disabled = true;
+      setStatus('正在安装 v' + autoInfo.latest);
+      const r = await window.NotifyInstaller.install(autoInfo, function (p) {
+        paintProg(p);
+      }).catch(function (e) { return { ok: false, error: String((e && e.message) || e) }; });
+      autoBusy = false;
+      autoEl.install.disabled = false;
+      paintProg(null);
+      if (r && r.ok) {
+        setStatus('v' + r.version + ' 已写入，正在重载…', 'new');
+        autoEl.install.style.display = 'none';
+        el.updHint.classList.add('show');
+        el.updHint.textContent = '写了 ' + r.files + ' 个文件。扩展马上自己重载，重载后这个页面会断开。';
+        await send({ type: 'PC_RELOAD' });
+      } else {
+        setStatus('安装失败', 'bad');
+        el.updHint.classList.add('show');
+        el.updHint.textContent = (r && r.error) || '安装失败，再试一次。';
+      }
+    });
+  }
 
-if (chrome.runtime.onMessage && chrome.runtime.onMessage.addListener) {
-  chrome.runtime.onMessage.addListener(function (msg) {
-    if (!msg || msg.type !== 'PC_UPDATE_PROGRESS' || !updateDl || !updateDl.busy) return;
-    const now = Date.now();
-    if (msg.phase === 'download') {
-      const dt = now - (updateDl.lastAt || now);
-      const db = (Number(msg.received) || 0) - (Number(updateDl.lastBytes) || 0);
-      if (dt > 260 && db > 0) updateDl.speed = db * 1000 / dt;
-      updateDl.lastAt = now;
-      updateDl.lastBytes = Number(msg.received) || 0;
-      updateDl.percent = msg.percent;
-      updateDl.received = Number(msg.received) || 0;
-      updateDl.total = Number(msg.total) || 0;
-      updateDl.message = (msg.channel || '下载') + ' · ' + fmtBytes(msg.received)
-        + (msg.total ? ' / ' + fmtBytes(msg.total) : '');
-    } else if (msg.phase === 'probe' || msg.phase === 'probed' || msg.phase === 'channel' || msg.phase === 'fallback') {
-      if (msg.phase === 'probed') updateDl.percent = 0;
-      updateDl.message = msg.message || updateDl.message;
-      updateDl.speed = '';
-    } else if (msg.phase === 'verify') {
-      updateDl.percent = 100;
-      updateDl.message = '下载完成，正在校验 SHA-256…';
-      updateDl.speed = '';
-    }
-    paintDownload();
-  });
-}
-
-refreshDiag(true);
-/* 打开设置页先走 6 小时缓存，命中就不再联网 */
-doCheckUpdate(false);
+  refreshAuto();
+  setInterval(refreshAuto, 4000);
+})();
 setInterval(function () { refreshDiag(false); }, 5000);
 
 /* ---------- 站点外观的细项：圆角 / 直角 / 动效 / 顶栏距离 ----------
@@ -2474,12 +2396,14 @@ function renderSkinStyle(st) {
   });
 });
 
-
-
-
-
-
-
-
-
-
+/* 从引导页「去设置」跳过来：滚到自动更新那一栏并闪一下边 */
+(function () {
+  if (location.hash !== '#auto') return;
+  const card = document.getElementById('auto');
+  if (!card) return;
+  setTimeout(function () {
+    try { card.scrollIntoView({ block: 'center' }); } catch (e) { card.scrollIntoView(); }
+    card.classList.add('flash');
+    setTimeout(function () { card.classList.remove('flash'); }, 1600);
+  }, 120);
+})();

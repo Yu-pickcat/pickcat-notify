@@ -1,8 +1,8 @@
 # pickcat-notify
 
-pickcat（pickcat.dao3.fun）社区消息通知扩展 —— **网页关掉，也能收到谁赞了你**。
+pickcat（shequ.pickcat.com）社区消息通知扩展 —— **网页关掉，也能收到谁赞了你**。
 
-作者：羽Yu ｜ 版本：V2.8.6
+作者：羽Yu ｜ 版本：V2.9.2
 
 ---
 

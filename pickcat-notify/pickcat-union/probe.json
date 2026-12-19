@@ -1,0 +1,11 @@
+{
+  "union": "pickcat-adds-union",
+  "spec": "1.0",
+  "pluginId": "shequ.pickcat.notify",
+  "version": "2.9.2",
+  "handshake": true,
+  "capabilities": [
+    "panel",
+    "inject-ui"
+  ]
+}

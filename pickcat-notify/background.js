@@ -1,6 +1,9 @@
 /* Pickcat 消息通知助手：后台定时检查未读数，网页关掉后照样弹通知 */
 
-const BASE = 'https://pickcat.dao3.fun';
+/* 站点已迁到 shequ.pickcat.com；旧域 pickcat.dao3.fun 只剩 301 跳转，
+   跳过去的目标域名没有权限就会被浏览器拦掉，所以一律直连新域 */
+const BASE = 'https://shequ.pickcat.com';
+const SITE_HOSTS = ['shequ.pickcat.com', 'pickcat.dao3.fun'];
 const API_SUMMARY = BASE + '/api/v1/notification-summary';
 /* 一次多拉几条：站点默认 5 条，消息一多就有几条只进「还有 N 条」的汇总里，
    谁发的、哪条帖子全看不到。15 条足够覆盖一轮的新消息，也不至于把接口拉爆 */
@@ -34,7 +37,7 @@ const DEFAULTS = {
   /* 静音名单：这里面的作者、帖子、作品不再弹通知（未读数照常统计，不会漏消息） */
   muteAuthors: [],
   muteItems: [],
-  /* 站点外观：给 pickcat.dao3.fun 套同一套皮肤；关掉就是官网原样 */
+  /* 站点外观：给站点套同一套皮肤；关掉就是官网原样 */
   siteSkin: true,
   /* 点通知去哪：direct = 直达那一楼；center = 消息中心（按这条消息的类型自动停到对应栏） */
   notifyTarget: 'direct',
@@ -103,13 +106,9 @@ function releaseUrl(ver) {
   else if (t.charAt(0) !== 'v') t = t ? 'v' + t : '';
   return t ? RELEASE_PAGE + encodeURIComponent(t) : 'https://github.com/' + REPO + '/releases';
 }
-/* 直连 raw.githubusercontent 最快也最新（GitHub 自己的文件），jsDelivr 只是备用：
-   在国内网络里 jsDelivr 偶尔整段不可用，实测浏览器里会直接 Failed to fetch */
+/* 直连 raw.githubusercontent 拉仓库里的 manifest，作为 GitHub API 不通时的备用版本来源 */
 const MANIFEST_SOURCES = [
-  'https://raw.githubusercontent.com/' + REPO + '/main/pickcat-notify/manifest.json',
-  'https://fastly.jsdelivr.net/gh/' + REPO + '@main/pickcat-notify/manifest.json',
-  'https://cdn.jsdelivr.net/gh/' + REPO + '@main/pickcat-notify/manifest.json',
-  'https://gcore.jsdelivr.net/gh/' + REPO + '@main/pickcat-notify/manifest.json'
+  'https://raw.githubusercontent.com/' + REPO + '/main/pickcat-notify/manifest.json'
 ];
 const UPDATE_KEY = 'updateCheck';
 const UPDATE_TTL = 6 * 60 * 60 * 1000;
@@ -137,6 +136,76 @@ const UPDATE_MIRRORS = [
   { id: 'ghproxy-cc', name: 'ghproxy.cc', prefix: 'https://ghproxy.cc/' },
   { id: 'gh-proxy-vercel', name: 'gh-proxy.vercel.app', prefix: 'https://gh-proxy.vercel.app/' }
 ];
+
+/* ---------- 联盟（pickcat-adds-union / PCP-1 v1.0） ---------- */
+const UNION_PLUGIN_ID = 'shequ.pickcat.notify';
+const UNION_API = 'https://pua.dao5.fun/api/v1';
+const UNION_TOKEN_KEY = 'union.installToken';
+const UNION_REGISTRY_KEY = 'union.registry';
+const UNION_REGISTRY_TTL = 24 * 60 * 60 * 1000;
+
+async function getUnionToken() {
+  const g = await chrome.storage.local.get(UNION_TOKEN_KEY);
+  return g[UNION_TOKEN_KEY] || '';
+}
+async function saveUnionToken(t) {
+  await chrome.storage.local.set({ [UNION_TOKEN_KEY]: t });
+}
+async function ensureUnionToken(install) {
+  let token = await getUnionToken();
+  if (!token || install) {
+    const uuid = (typeof crypto !== 'undefined' && crypto.randomUUID)
+      ? crypto.randomUUID()
+      : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function (c) {
+          const r = Math.floor(Math.random() * 16); return (c === 'x' ? r : (r & 3 | 8)).toString(16);
+        });
+    token = uuid.replace(/-/g, '');
+    await saveUnionToken(token);
+  }
+  return token;
+}
+
+/* 注册安装令牌：提交令牌 + 扩展 ID + pluginId + 版本，服务端把令牌与扩展 ID 绑定 */
+async function registerPresence() {
+  const token = await ensureUnionToken(false);
+  try {
+    const res = await fetch(UNION_API + '/presence/register', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        installToken: token,
+        extensionId: chrome.runtime.id,
+        pluginId: UNION_PLUGIN_ID,
+        version: chrome.runtime.getManifest().version
+      })
+    });
+    if (!res.ok) throw new Error('http ' + res.status);
+    const data = await res.json().catch(function () { return {}; });
+    return { ok: true, verified: !!data.verified };
+  } catch (e) {
+    return { ok: false, error: String((e && e.message) || e) };
+  }
+}
+
+async function unionRegistry() {
+  const cached = (await chrome.storage.local.get(UNION_REGISTRY_KEY))[UNION_REGISTRY_KEY];
+  if (cached && cached.fetchedAt && Date.now() - cached.fetchedAt < UNION_REGISTRY_TTL) return cached;
+  try {
+    const res = await fetch(UNION_API + '/union/registry');
+    if (!res.ok) throw new Error('http ' + res.status);
+    const data = await res.json();
+    const entry = (data.entries || []).find(function (e) { return e.pluginId === UNION_PLUGIN_ID; }) || {};
+    const registry = {
+      minAllowedVersion: entry.minAllowedVersion || null,
+      status: entry.status || null,
+      fetchedAt: Date.now()
+    };
+    await chrome.storage.local.set({ [UNION_REGISTRY_KEY]: registry });
+    return registry;
+  } catch (e) {
+    return cached || { minAllowedVersion: null, status: null, fetchedAt: 0 };
+  }
+}
 
 /* ---------- 通知记账（参考 PickScribe 的按 id 去重） ----------
    seen = 已经提醒过/已经见过的通知 id，首轮只记账不弹，避免装完把历史未读全弹一遍；
@@ -665,6 +734,88 @@ async function openExtensionsPage() {
   }
 }
 
+/* ---------- 自动更新 ----------
+   1. 默认关闭，用户在设置页打开才联网查，绝不静默替人更新；
+   2. 只认本仓库正式 Release 的资产，校验值用 Release 里的 digest；
+   3. 覆盖安装交给设置页：用户选一次扩展文件夹（File System Access 授权）后，
+      扩展自己把 zip 解开写进去，装完自动重载。不落 .cmd、不建计划任务、不装额外程序。 */
+const AUTO_KEY = 'notifyAutoUpdate';
+const AUTO_CHECK_ALARM = 'pickcat-auto-check';
+const AUTO_CHECK_MIN = 6 * 60;   // 6 小时，30 分钟太吵
+const AUTO_FIRST_DELAY = 5;
+const AUTO_RETRY_AFTER = 12 * 3600e3;
+const AUTO_ASSET_PREFIX = 'https://github.com/' + REPO + '/releases/download/';
+
+const AUTO_DEFAULTS = {
+  enabled: false,          // 必须默认 false
+  latest: '',              // 上次查到的新版本号
+  assetUrl: '',            // 新版本 zip 地址（只在白名单里）
+  digest: '',              // GitHub 给的 sha256
+  lastCheck: 0,
+  lastError: '',
+  installedFrom: ''
+};
+
+let autoRunning = null;
+
+async function autoState() {
+  const got = await chrome.storage.local.get(AUTO_KEY);
+  return Object.assign({}, AUTO_DEFAULTS, got[AUTO_KEY] || {});
+}
+
+async function setAutoState(patch) {
+  const cur = await autoState();
+  const next = Object.assign({}, cur, patch || {});
+  const p = {};
+  p[AUTO_KEY] = next;
+  await chrome.storage.local.set(p);
+  return next;
+}
+
+/* 只查版本，返回可供设置页直接下载的资产信息 */
+async function doAutoCheck(manual) {
+  const st = await autoState();
+  if (!st.enabled && !manual) return { ok: false, skipped: 'disabled' };
+  let latest = null;
+  try {
+    latest = await fetchLatestVersion();
+  } catch (e) {
+    const next = await setAutoState({ lastCheck: Date.now(), lastError: String((e && e.message) || e) });
+    return { ok: false, error: next.lastError, state: next };
+  }
+  const current = chrome.runtime.getManifest().version;
+  if (!latest || !latest.version || verCmp(latest.version, current) <= 0) {
+    const next = await setAutoState({ lastCheck: Date.now(), lastError: '', latest: '', assetUrl: '', digest: '' });
+    return { ok: true, hasUpdate: false, current: current, state: next };
+  }
+  const asset = latest.asset || null;
+  const url = asset && asset.url ? String(asset.url) : '';
+  if (url.indexOf(AUTO_ASSET_PREFIX) !== 0) {
+    const next = await setAutoState({ lastCheck: Date.now(), lastError: 'asset_blocked', latest: '', assetUrl: '', digest: '' });
+    return { ok: true, hasUpdate: false, current: current, blocked: true, state: next };
+  }
+  const digest = String(asset.digest || '').replace(/^sha256:/i, '').toLowerCase();
+  const next = await setAutoState({ lastCheck: Date.now(), lastError: '', latest: latest.version, assetUrl: url, digest: digest });
+  return { ok: true, hasUpdate: true, current: current, latest: latest.version, assetUrl: url, digest: digest, state: next };
+}
+
+function autoCheck(manual) {
+  if (autoRunning) return autoRunning;
+  autoRunning = doAutoCheck(manual)
+    .catch(function (e) { return { ok: false, error: String((e && e.message) || e) }; })
+    .finally(function () { autoRunning = null; });
+  return autoRunning;
+}
+
+async function applyAutoSchedule() {
+  const st = await autoState();
+  try {
+    await chrome.alarms.clear(AUTO_CHECK_ALARM);
+    if (!st.enabled) return;
+    chrome.alarms.create(AUTO_CHECK_ALARM, { periodInMinutes: AUTO_CHECK_MIN, delayInMinutes: AUTO_FIRST_DELAY });
+  } catch (e) { }
+}
+
 /* ---------- 通知记账 ---------- */
 
 async function noteState() {
@@ -742,6 +893,10 @@ async function ensureAlarm() {
   const c = await cfg();
   await chrome.alarms.clear('pickcat-tick');
   await chrome.alarms.clear('pickcat-follow');
+  /* 联盟注册表每天刷新一次，跟消息开关无关 */
+  try {
+    await chrome.alarms.create('pickcat-union', { periodInMinutes: 1440, delayInMinutes: 5 });
+  } catch (e) { /* 建不起来就算了 */ }
   if (!c.enabled) return;
   /* 追更单独一条闹钟：10 分钟一次，跟消息检查的快慢分开，
      免得为了追更把消息接口拉得太频 */
@@ -1732,6 +1887,12 @@ chrome.alarms.onAlarm.addListener(function (alarm) {
   if (alarm.name === 'pickcat-follow') {
     checkFollows();
   }
+  if (alarm.name === 'pickcat-union') {
+    unionRegistry();
+  }
+  if (alarm.name === AUTO_CHECK_ALARM) {
+    autoCheck(false);
+  }
 });
 
 chrome.runtime.onInstalled.addListener(async function (details) {
@@ -1741,6 +1902,10 @@ chrome.runtime.onInstalled.addListener(async function (details) {
   /* 旧版可能留下一个最小化后台页，升级时顺手关掉 */
   await closeHelper();
   await ensureAlarm();
+  /* 联盟：首次安装生成新令牌，随后注册绑定；升级保留旧令牌并重新注册 */
+  await ensureUnionToken(!!details && details.reason === 'install');
+  registerPresence();
+  await applyAutoSchedule();
   poll();
   startTicker();
 
@@ -1769,6 +1934,7 @@ chrome.runtime.onStartup.addListener(async function () {
   await closeHelper();
   await chrome.storage.local.set({ settings: await cfg() });
   await ensureAlarm();
+  await applyAutoSchedule();
   poll();
   startTicker();
 });
@@ -1806,6 +1972,18 @@ chrome.notifications.onButtonClicked.addListener(async function (id, index) {
 
 /* 每个版本到底改了什么：升级提示里直接列出来，不再写空话 */
 const UPDATE_NOTES = {
+  '2.9.2': [
+  '自动更新不碰脚本：设置页点「选扩展目录」授权一次，之后点「安装更新」扩展自己把包解开写进目录，校验 SHA-256 通过才写，写完自己重载',
+  '不再随包附带 .cmd 和计划任务：那套会被杀毒软件当成木马直接删除，已整条去掉；扩展权限只剩闹钟、通知、本地存储',
+  '设置页拆成「版本与更新」和「自动更新」两栏：前者只看当前版本和检查更新，开关、安装位置、安装更新归后者，不写解释文字',
+  '猫衣皮肤回到「只换皮不改骨」：顶栏改用 sticky 保留原来的占位，首页 / 论坛 / 作品 / 个人主页的内容位置和原站一致（之前个人主页整整被推下去 80px）',
+  '圆角交还站点：不再整体改写 rounded-lg/md/sm，也不再单独给表格、图片、标签、带描边的块削角，原本连成一片的内容不会被切出缝；顺手修掉页脚被染成一条灰带',
+  ],
+  '2.9.1': [
+  '接入 Pickcat adds Union 联盟：商城页做安装态握手，本机随机生成安装令牌并后台注册，每天拉一次兼容注册表',
+  '只提交 pluginId、扩展 ID、安装令牌、版本，不采集账号、页面正文、浏览记录、Cookie；不远程加载或执行代码',
+  '其余功能与 2.9.0 一致，本次为联盟接入补丁'
+  ],
   '2.9.0': [
   '通知统计重做：选时间后先给总数、最多的一天、最常找你，再用一张柱状图看趋势；近 1 天 / 7 天 / 30 天 / 1 年和自选日期都在同一行，不再堆缩放、拖动',
   '通知统计不再自己刷新：以前设置页每 5 秒体检一次会顺手把统计清空重拉，看两眼就没了；现在只在切时间段和点「重新拉一遍」时取数',
@@ -2171,6 +2349,19 @@ async function savePatchNow(patch) {
 chrome.runtime.onMessage.addListener(function (msg, sender, sendResponse) {
   if (!msg || !msg.type) return;
 
+  if (msg.type === 'UNION_REGISTER') {
+    registerPresence().then(function (r) { sendResponse(r); }).catch(function (e) {
+      sendResponse({ ok: false, error: String(e) });
+    });
+    return true;
+  }
+  if (msg.type === 'UNION_REGISTRY') {
+    unionRegistry().then(function (r) { sendResponse({ ok: true, registry: r }); }).catch(function (e) {
+      sendResponse({ ok: false, error: String(e) });
+    });
+    return true;
+  }
+
   if (msg.type === 'PC_CHECK_NOW') {
     poll().then(async function (r) {
       sendResponse({ result: r, state: await st() });
@@ -2202,11 +2393,54 @@ chrome.runtime.onMessage.addListener(function (msg, sender, sendResponse) {
     return true;
   }
 
-  if (msg.type === 'PC_OPEN_EXTENSIONS') {
-    (async function () {
+  if (msg.type === 'PC_OPEN_EXTENSIONS') {    (async function () {
       sendResponse(await openExtensionsPage());
     })();
     return true;
+  }
+
+  /* 自动更新：设置页读状态 */
+  if (msg.type === 'PC_AUTO_GET') {
+    (async function () {
+      try {
+        sendResponse({
+          ok: true,
+          current: chrome.runtime.getManifest().version,
+          state: await autoState()
+        });
+      } catch (e) {
+        sendResponse({ ok: false, error: String((e && e.message) || e) });
+      }
+    })();
+    return true;
+  }
+
+  /* 自动更新开关：打开立刻查一次，关掉就清空闹钟 */
+  if (msg.type === 'PC_AUTO_SET') {
+    (async function () {
+      try {
+        const state = await setAutoState({ enabled: msg.enabled === true, lastError: '' });
+        await applyAutoSchedule();
+        if (state.enabled) await autoCheck(false);
+        sendResponse({ ok: true, state: await autoState() });
+      } catch (e) {
+        sendResponse({ ok: false, error: String((e && e.message) || e) });
+      }
+    })();
+    return true;
+  }
+
+  /* 只查版本；资产地址与校验值一并返回，设置页拿到后自己下载 */
+  if (msg.type === 'PC_AUTO_CHECK') {
+    autoCheck(true).then(sendResponse);
+    return true;
+  }
+
+  /* 写完之后让扩展自己重载 */
+  if (msg.type === 'PC_RELOAD') {
+    sendResponse({ ok: true });
+    setTimeout(function () { chrome.runtime.reload(); }, 200);
+    return false;
   }
 
   /* 打开扩展页里的外部链接（设置页的「去下载」） */
@@ -2299,7 +2533,7 @@ chrome.runtime.onMessage.addListener(function (msg, sender, sendResponse) {
   if (msg.type === 'PC_TOAST_TEST') {
     (async function () {
       try {
-        const tabs = await chrome.tabs.query({ url: 'https://pickcat.dao3.fun/*' });
+        const tabs = await chrome.tabs.query({ url: ['https://shequ.pickcat.com/*', 'https://pickcat.dao3.fun/*'] });
         let n = 0;
         for (let i = 0; i < tabs.length; i++) {
           try {

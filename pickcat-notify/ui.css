@@ -1341,3 +1341,6 @@ input[type="time"]:focus, .num:focus, .kw:focus {
   background: transparent;
   box-shadow: none;
 }
+
+/* 引导页「去设置」跳过来后给自动更新那一栏闪一下边 */
+.card.flash { box-shadow: 0 0 0 2px var(--acc, #e8734a), 0 8px 24px rgba(0,0,0,.18); transition: box-shadow .2s ease; }
