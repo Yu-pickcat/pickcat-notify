@@ -998,44 +998,141 @@ try {
 
 /* ---------- 页面内轻提示 ----------
    系统通知在右下角弹一下就走，页面上的这条是给"正在看站、不想切窗口"的人：
-   一条细条，3 秒自散，点一下直接去那条。跟着站点配色走，不另做一套。 */
-let toastBox = null;
-let toastTimer = 0;
+   细条 3 秒自散，点一下直接去那条。跟着站点配色走，不另做一套。
+   多条同时来的时候最多留 toastCap 条，超出的折成一个「还有 N 条」汇总条。 */
+let toastStack = null;
+let toastCap = 2;
+let toastOverflow = 0;
+let toastMoreEl = null;
+let toastMoreTimer = 0;
 
-function showToast(title, text, url) {
-  if (!document.body) return;
-  if (!toastBox) {
-    toastBox = document.createElement('div');
-    toastBox.className = 'pcl-toast';
-    toastBox.addEventListener('click', function () {
-      const u = toastBox.getAttribute('data-url');
-      if (u) location.href = u;
-      hideToast();
-    });
-    document.body.appendChild(toastBox);
-  } else if (!toastBox.isConnected && document.body) {
-    /* SPA 偶尔会换掉 body 里的整层节点，旧提示条会被一起带走；补回去 */
-    document.body.appendChild(toastBox);
-  }
-  toastBox.innerHTML = '';
+try {
+  chrome.storage.local.get('settings', function (got) {
+    const n = Number(got && got.settings && got.settings.toastCap);
+    if (n >= 1 && n <= 5) toastCap = n;
+  });
+  chrome.storage.onChanged.addListener(function (changes, area) {
+    if (area === 'local' && changes.settings && changes.settings.newValue) {
+      const n = Number(changes.settings.newValue.toastCap);
+      if (n >= 1 && n <= 5) toastCap = n;
+    }
+  });
+} catch (e) { /* 存储不可用时用默认值 */ }
+
+function ensureToastStack() {
+  if (toastStack && toastStack.isConnected) return toastStack;
+  if (!document.body) return null;
+  toastStack = document.createElement('div');
+  toastStack.className = 'pcl-toast-stack';
+  document.body.appendChild(toastStack);
+  return toastStack;
+}
+
+function buildToast(title, text, url, extraClass) {
+  const el = document.createElement('div');
+  el.className = 'pcl-toast' + (extraClass ? ' ' + extraClass : '');
   const h = document.createElement('div');
   h.className = 'pcl-toast-t';
   h.textContent = title || 'pickcat 有新消息';
   const p = document.createElement('div');
   p.className = 'pcl-toast-d';
   p.textContent = text || '';
-  toastBox.appendChild(h);
-  toastBox.appendChild(p);
-  toastBox.setAttribute('data-url', url || '');
-  toastBox.classList.add('on');
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(hideToast, 3000);
+  el.appendChild(h);
+  el.appendChild(p);
+  el.addEventListener('click', function () {
+    const u = el.getAttribute('data-url');
+    if (u) location.href = u;
+    dismissToast(el);
+  });
+  el.setAttribute('data-url', url || '');
+  return el;
 }
 
-function hideToast() {
-  if (!toastBox) return;
-  toastBox.classList.remove('on');
-  clearTimeout(toastTimer);
+function dismissToast(el) {
+  if (!el || el.__leaving) return;
+  el.__leaving = true;
+  el.classList.remove('on');
+  setTimeout(function () { try { el.remove(); } catch (e) { /* 已移除 */ } }, 200);
+}
+
+function showMoreToast() {
+  const stack = ensureToastStack();
+  if (!stack) return;
+  if (!toastMoreEl || !toastMoreEl.isConnected) {
+    toastMoreEl = buildToast('还有 ' + toastOverflow + ' 条新消息', '点开消息中心看全部',
+      '/notifications', 'pcl-toast-more');
+    stack.appendChild(toastMoreEl);
+    requestAnimationFrame(function () { if (toastMoreEl) toastMoreEl.classList.add('on'); });
+  } else {
+    const d = toastMoreEl.querySelector('.pcl-toast-d');
+    const t = toastMoreEl.querySelector('.pcl-toast-t');
+    if (t) t.textContent = '还有 ' + toastOverflow + ' 条新消息';
+    if (d) d.textContent = '点开消息中心看全部';
+    toastMoreEl.classList.add('on');
+  }
+  clearTimeout(toastMoreTimer);
+  toastMoreTimer = setTimeout(function () {
+    const el = toastMoreEl;
+    toastOverflow = 0;
+    toastMoreEl = null;
+    dismissToast(el);
+  }, 3200);
+}
+
+function showToast(title, text, url) {
+  const stack = ensureToastStack();
+  if (!stack) return;
+  const normalCount = stack.querySelectorAll('.pcl-toast:not(.pcl-toast-more)').length;
+  if (normalCount >= toastCap) {
+    /* 屏幕上已经留了上限条数：不再顶掉它们，多出来的并进「还有 N 条」 */
+    toastOverflow += 1;
+    showMoreToast();
+    return;
+  }
+  const el = buildToast(title, text, url, '');
+  stack.appendChild(el);
+  requestAnimationFrame(function () { el.classList.add('on'); });
+  setTimeout(function () { dismissToast(el); }, 3000);
+}
+
+/* 页内提示音：不打包音频文件，用 WebAudio 现合成两个短音。
+   @我 / 回复 / 赞 / 系统各一组音高；柔和档换成正弦波、间隔更长。
+   只在页面正被看着、且后台设置里开了页内音时调用。 */
+let pclAudioCtx = null;
+function playNoteSound(noteType, tone) {
+  try {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    if (!pclAudioCtx) pclAudioCtx = new AC();
+    const ctx = pclAudioCtx;
+    if (ctx.state === 'suspended') { try { ctx.resume(); } catch (e) { /* 等下次手势解锁 */ } }
+    const map = {
+      mention: [880, 1318.5],
+      reply: [659.3, 987.8],
+      like: [987.8, 1318.5],
+      follow: [587.3, 880],
+      system: [523.3, 784]
+    };
+    const freqs = map[noteType] || map.system;
+    const soft = tone === 'soft';
+    const t0 = ctx.currentTime + 0.01;
+    freqs.forEach(function (f, i) {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = soft ? 'sine' : 'triangle';
+      osc.frequency.value = f;
+      const start = t0 + i * (soft ? 0.13 : 0.07);
+      const dur = soft ? 0.24 : 0.15;
+      const peak = soft ? 0.045 : 0.07;
+      gain.gain.setValueAtTime(0.0001, start);
+      gain.gain.exponentialRampToValueAtTime(peak, start + 0.018);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + dur);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(start);
+      osc.stop(start + dur + 0.03);
+    });
+  } catch (e) { /* 音频被浏览器拦住时就静音，不影响提示条 */ }
 }
 
 chrome.runtime.onMessage.addListener(function (msg, sender, sendResponse) {
@@ -1051,9 +1148,12 @@ chrome.runtime.onMessage.addListener(function (msg, sender, sendResponse) {
   }
   if (msg && msg.type === 'PC_TOAST') {
     /* 这条细条是画在页面里的：人没在看这个标签（切走了、最小化了）就看不见，
-       弹了也白弹。只在页面正被看着时显示；系统通知和提示音不受影响，照常走。 */
+       弹了也白弹。只在页面正被看着时显示、播音；桌面通知走系统通道，不受影响。 */
     const visible = document.visibilityState === 'visible';
-    if (visible) showToast(msg.title, msg.text, msg.url);
+    if (visible) {
+      showToast(msg.title, msg.text, msg.url);
+      if (msg.sound) playNoteSound(msg.noteType, msg.tone);
+    }
     sendResponse({ ok: true, shown: visible });
     return false;
   }
@@ -1071,4 +1171,246 @@ chrome.runtime.onMessage.addListener(function (msg, sender, sendResponse) {
   }
   return false;
 });
+
+/* ---------- 帖内静音快捷入口 ----------
+   帖子详情页操作行加一个小喇叭：可静音本帖作者或整个帖子，直接写后台同一份
+   muteAuthors / muteItems，设置页「静音名单」里能看到、能取消。
+   不改动站点自己的「更多」菜单，避免它重渲染把注入项冲掉；按钮丢了就靠定时补。 */
+(function () {
+  const POST_RE = /\/forum\/post\/([^/?#]+)/;
+  const STYLE_ID = 'pcl-mute-style';
+  let authors = [];
+  let items = [];
+  let wrap = null;
+  let menuOpen = false;
+  let state = { topicId: '', title: '', authorId: '', authorName: '' };
+
+  function injectStyle() {
+    if (document.getElementById(STYLE_ID)) return;
+    const st = document.createElement('style');
+    st.id = STYLE_ID;
+    st.textContent = [
+      '.pcl-mute-wrap{position:relative;display:inline-flex;align-items:center;}',
+      '.pcl-mute-btn{display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;padding:0;margin:0 0 0 2px;border:0;border-radius:8px;background:transparent;color:var(--ui-text-dimmed,#9aa0aa);cursor:pointer;transition:background .15s,color .15s,transform .1s;}',
+      '.pcl-mute-btn:hover{background:var(--ui-bg-elevated,rgba(0,0,0,.06));color:var(--ui-text-highlighted,#111);}',
+      '.pcl-mute-btn:active{transform:scale(.9);}',
+      '.pcl-mute-btn.on{color:#e5484d;}',
+      '.pcl-mute-btn svg{width:18px;height:18px;display:block;}',
+      '.pcl-mute-menu{position:fixed;z-index:2147483600;min-width:188px;padding:6px;border-radius:12px;background:var(--ui-bg,#fff);border:1px solid var(--ui-border,rgba(0,0,0,.08));box-shadow:0 12px 32px rgba(0,0,0,.16);font-size:13px;color:var(--ui-text,#222);}',
+      '.pcl-mute-item{display:flex;align-items:center;gap:8px;width:100%;padding:8px 10px;border:0;border-radius:8px;background:transparent;color:inherit;text-align:left;cursor:pointer;line-height:1.35;}',
+      '.pcl-mute-item:hover{background:var(--ui-bg-elevated,rgba(0,0,0,.06));}',
+      '.pcl-mute-item .tick{margin-left:auto;color:#e5484d;font-weight:700;}',
+      '.pcl-mute-sep{height:1px;margin:5px 8px;background:var(--ui-border,rgba(0,0,0,.08));}'
+    ].join('');
+    (document.head || document.documentElement).appendChild(st);
+  }
+
+  function loadSettings(cb) {
+    try {
+      chrome.storage.local.get(['settings'], function (g) {
+        const s = (g && g.settings) || {};
+        authors = Array.isArray(s.muteAuthors) ? s.muteAuthors : [];
+        items = Array.isArray(s.muteItems) ? s.muteItems : [];
+        if (cb) cb();
+      });
+    } catch (e) { if (cb) cb(); }
+  }
+
+  try {
+    chrome.storage.onChanged.addListener(function (ch, area) {
+      if (area === 'local' && ch.settings && ch.settings.newValue) {
+        const s = ch.settings.newValue;
+        authors = Array.isArray(s.muteAuthors) ? s.muteAuthors : [];
+        items = Array.isArray(s.muteItems) ? s.muteItems : [];
+        paintBtn();
+        if (menuOpen) closeMenu();
+      }
+    });
+  } catch (e) { }
+
+  function authorMuted() {
+    return !!(state.authorId && authors.some(function (m) { return m && String(m.id) === String(state.authorId); }));
+  }
+  function topicMuted() {
+    return items.some(function (m) { return m && m.kind === 'topic' && String(m.id) === String(state.topicId); });
+  }
+
+  function sendMsg(msg, cb) {
+    try {
+      chrome.runtime.sendMessage(msg, function (r) {
+        if (r && r.settings) {
+          authors = Array.isArray(r.settings.muteAuthors) ? r.settings.muteAuthors : authors;
+          items = Array.isArray(r.settings.muteItems) ? r.settings.muteItems : items;
+        }
+        if (cb) cb(r || {});
+      });
+    } catch (e) { if (cb) cb({}); }
+  }
+
+  const ICON_ON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4z"/><line x1="22" y1="9" x2="16" y2="15"/><line x1="16" y1="9" x2="22" y2="15"/></svg>';
+  const ICON_OFF = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9 9 0 0 1 0 13"/></svg>';
+
+  function paintBtn() {
+    if (!wrap) return;
+    const b = wrap.querySelector('.pcl-mute-btn');
+    if (!b) return;
+    const on = authorMuted() || topicMuted();
+    b.classList.toggle('on', on);
+    b.innerHTML = on ? ICON_ON : ICON_OFF;
+    b.title = on ? '已静音（点击可管理）' : '静音作者或本帖';
+    b.setAttribute('aria-label', b.title);
+    b.setAttribute('aria-pressed', on ? 'true' : 'false');
+  }
+
+  function closeMenu() {
+    const m = document.querySelector('.pcl-mute-menu');
+    if (m) m.remove();
+    menuOpen = false;
+    document.removeEventListener('mousedown', onDocDown, true);
+  }
+
+  function onDocDown(e) {
+    if (wrap && wrap.contains(e.target)) return;
+    if (e.target.closest && e.target.closest('.pcl-mute-menu')) return;
+    closeMenu();
+  }
+
+  function menuRow(label, checked, onClick) {
+    const row = document.createElement('button');
+    row.type = 'button';
+    row.className = 'pcl-mute-item';
+    const txt = document.createElement('span');
+    txt.textContent = label;
+    row.appendChild(txt);
+    if (checked) {
+      const tick = document.createElement('span');
+      tick.className = 'tick';
+      tick.textContent = '✓';
+      row.appendChild(tick);
+    }
+    row.addEventListener('click', function (ev) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      onClick();
+      closeMenu();
+      paintBtn();
+    });
+    return row;
+  }
+
+  function openMenu() {
+    closeMenu();
+    if (!state.topicId) return;
+    const r = wrap.getBoundingClientRect();
+    const menu = document.createElement('div');
+    menu.className = 'pcl-mute-menu';
+    const aOn = authorMuted();
+    const tOn = topicMuted();
+    const aName = state.authorName || '该作者';
+
+    if (state.authorId) {
+      menu.appendChild(menuRow((aOn ? '取消静音作者 ' : '静音作者 ') + aName, aOn, function () {
+        if (aOn) sendMsg({ type: 'PC_MUTE_DEL', kind: 'author', id: state.authorId });
+        else sendMsg({ type: 'PC_MUTE_ADD', author: { id: state.authorId, name: aName } });
+      }));
+    }
+    menu.appendChild(menuRow(tOn ? '取消静音本帖' : '静音本帖', tOn, function () {
+      if (tOn) sendMsg({ type: 'PC_MUTE_DEL', kind: 'item', itemKind: 'topic', id: state.topicId });
+      else sendMsg({ type: 'PC_MUTE_ADD', item: { kind: 'topic', id: state.topicId, label: state.title || state.topicId } });
+    }));
+
+    document.body.appendChild(menu);
+    const mw = menu.offsetWidth || 190;
+    let left = Math.min(r.right - mw, window.innerWidth - mw - 8);
+    left = Math.max(8, left);
+    let top = r.bottom + 6;
+    if (top + menu.offsetHeight > window.innerHeight - 8) top = Math.max(8, r.top - menu.offsetHeight - 6);
+    menu.style.left = left + 'px';
+    menu.style.top = top + 'px';
+    menuOpen = true;
+    setTimeout(function () { document.addEventListener('mousedown', onDocDown, true); }, 0);
+  }
+
+  function findAnchor() {
+    return document.querySelector('button[aria-label="分享帖子"]') ||
+      document.querySelector('button[aria-label*="分享"]') ||
+      document.querySelector('button[aria-label^="更多帖子"]');
+  }
+
+  function readState(topicId) {
+    let title = '';
+    const h1 = document.querySelector('h1');
+    if (h1 && h1.textContent.trim()) title = h1.textContent.trim();
+    if (!title) {
+      title = String(document.title || '').replace(/\s*[·\-|_]\s*PICKCAT.*$/i, '').trim();
+    }
+    let authorId = state.authorId;
+    let authorName = state.authorName;
+    const anchor = findAnchor();
+    if (anchor && (!authorId || !authorName)) {
+      let box = anchor;
+      for (let i = 0; i < 8 && box; i++) {
+        const a = box.querySelector('a[href*="/profile/"]');
+        if (a) {
+          const hm = a.getAttribute('href').match(/\/profile\/([^/?#]+)/);
+          if (hm) authorId = hm[1];
+          const al = a.getAttribute('aria-label') || '';
+          const nm = al.match(/查看\s*(.+?)\s*的个人主页/);
+          authorName = nm ? nm[1] : (a.textContent.trim() || authorName);
+          if (authorId) break;
+        }
+        box = box.parentElement;
+      }
+    }
+    return { topicId: topicId, title: title, authorId: authorId || '', authorName: authorName || '' };
+  }
+
+  function removeWrap() {
+    if (menuOpen) closeMenu();
+    if (wrap && wrap.parentNode) wrap.parentNode.removeChild(wrap);
+    wrap = null;
+  }
+
+  function tick() {
+    const m = location.pathname.match(POST_RE);
+    if (!m) { if (wrap) removeWrap(); return; }
+    const topicId = m[1];
+    const anchor = findAnchor();
+    if (!anchor) return; /* 操作行还没渲染，下一拍再试 */
+
+    if (!wrap || !wrap.isConnected || wrap.dataset.topic !== topicId) {
+      removeWrap();
+      injectStyle();
+      state = { topicId: topicId, title: '', authorId: '', authorName: '' };
+      wrap = document.createElement('span');
+      wrap.className = 'pcl-mute-wrap';
+      wrap.dataset.topic = topicId;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'pcl-mute-btn';
+      btn.addEventListener('click', function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (menuOpen) closeMenu(); else openMenu();
+      });
+      wrap.appendChild(btn);
+      /* 优先插在分享按钮后面；找不到分享就插到「更多」前面 */
+      if (anchor.getAttribute('aria-label') && anchor.getAttribute('aria-label').indexOf('更多帖子') === 0) {
+        anchor.insertAdjacentElement('beforebegin', wrap);
+      } else {
+        anchor.insertAdjacentElement('afterend', wrap);
+      }
+      loadSettings(paintBtn);
+    }
+
+    const next = readState(topicId);
+    if (next.title || next.authorId) state = Object.assign(state, next);
+    paintBtn();
+  }
+
+  try {
+    window.setInterval(tick, 700);
+    tick();
+  } catch (e) { }
+})();
 

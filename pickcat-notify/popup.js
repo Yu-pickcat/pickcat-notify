@@ -64,11 +64,11 @@ function markChips() {
 }
 
 /* 打开站内消息中心，能带上分类 tab 就直接带过去。
-   站点只有 mention / reply / like / system 四栏，关注类归 system；
+   站点改版后为 reply/like/following/system 四栏，@并入回复与@、关注独立成 following；
    走后台 openTab，才能复用已开的那一个消息中心标签，不叠一排。 */
 function openCenter(f) {
-  const CENTER_TABS = ['mention', 'reply', 'like', 'system'];
-  let tab = CENTER_TABS.indexOf(f) >= 0 ? f : (f === 'follow' ? 'system' : '');
+  const SITE_TAB = { mention: 'reply', reply: 'reply', like: 'like', follow: 'following', following: 'following', system: 'system' };
+  const tab = SITE_TAB[f] || '';
   let url = 'https://shequ.pickcat.com/notifications';
   if (tab) url += '?tab=' + tab;
   send({ type: 'PC_OPEN_URL', url: url });

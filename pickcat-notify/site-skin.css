@@ -970,11 +970,17 @@ html.pcl-skin.pcl-r32 { --pcl-r-card: 32px; }
 /* ---------- 28. 页面内轻提示 ----------
    右下角一条细的，深色玻璃、跟着站的字体走；3 秒自己淡掉，点一下去那条。
    手机上贴着底栏上面一点，别压住「首页 / 作品 / 消息 / 我的」。 */
+/* 堆叠容器固定在右下角，每条提示是容器里的一块；多条纵向排开、间隔 10px */
+.pcl-toast-stack {
+  position: fixed; right: 2.5vw; bottom: 3vh; z-index: 2147483000;
+  display: flex; flex-direction: column; gap: 10px;
+  width: 32vw; min-width: 300px; max-width: 520px;
+  pointer-events: none;
+}
 .pcl-toast {
   /* 大小跟着屏幕走：桌面大约三成屏宽（300–520px），字号和内边距同比放大；
-     位置固定在右下角，离右边 2.5vw、离底 3vh，手机上抬到底栏上面 */
-  position: fixed; right: 2.5vw; bottom: 3vh; z-index: 2147483000;
-  width: 32vw; min-width: 300px; max-width: 520px; box-sizing: border-box;
+     在堆叠容器里占满整行，位置由容器统一管 */
+  position: relative; width: auto; min-width: 0; max-width: none; box-sizing: border-box;
   padding: clamp(14px, 1.15vw, 22px) clamp(18px, 1.5vw, 28px);
   border-radius: clamp(16px, 1.4vw, 24px);
   background: rgba(28, 28, 32, .94); color: #fff;
@@ -985,6 +991,7 @@ html.pcl-skin.pcl-r32 { --pcl-r-card: 32px; }
   transition: opacity .18s ease, transform .18s ease;
 }
 .pcl-toast.on { opacity: 1; transform: none; pointer-events: auto; }
+.pcl-toast-more { background: rgba(40, 40, 46, .92); }
 .pcl-toast-t { font-weight: 600; margin-bottom: 4px; font-size: 1.06em; letter-spacing: -.01em; }
 .pcl-toast-d {
   color: rgba(255, 255, 255, .74);
@@ -992,7 +999,7 @@ html.pcl-skin.pcl-r32 { --pcl-r-card: 32px; }
   overflow: hidden;
 }
 @media (max-width: 1023px) {
-  .pcl-toast { left: 3vw; right: 3vw; bottom: calc(88px + 2vh); width: auto; min-width: 0; max-width: none; }
+  .pcl-toast-stack { left: 3vw; right: 3vw; bottom: calc(88px + 2vh); width: auto; min-width: 0; max-width: none; }
 }
 
 /* ---------- 25. 玻璃顶栏 / 头像二级菜单 / 卡片内滚动容器 ----------

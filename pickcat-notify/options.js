@@ -22,6 +22,11 @@ const el = {
   modeApply: document.getElementById('modeApply'),
   modeDesc: document.getElementById('modeDesc'),
   maxSeg: document.getElementById('maxSeg'),
+  mergeSeg: document.getElementById('mergeSeg'),
+  toastCapSeg: document.getElementById('toastCapSeg'),
+  swToastSound: document.getElementById('swToastSound'),
+  toastToneSeg: document.getElementById('toastToneSeg'),
+  toastToneBox: document.getElementById('toastToneBox'),
   swNotify: document.getElementById('swNotify'),
   swSiteSkin: document.getElementById('swSiteSkin'),
   swBadge: document.getElementById('swBadge'),
@@ -76,6 +81,11 @@ const el = {
   pushTest: document.getElementById('pushTest'),
   pushTip: document.getElementById('pushTip'),
   swPush: document.getElementById('swPush'),
+  swDigest: document.getElementById('swDigest'),
+  swCompact: document.getElementById('swCompact'),
+  digestTime: document.getElementById('digestTime'),
+  digestTry: document.getElementById('digestTry'),
+  digestTip: document.getElementById('digestTip'),
   followInput: document.getElementById('followInput'),
   followAdd: document.getElementById('followAdd'),
   followTip: document.getElementById('followTip'),
@@ -182,6 +192,9 @@ function markSeg(node, val) {
 
 function renderSettings(s) {
   settings = s;
+  const compact = s.compactDesc !== false;
+  document.body.classList.toggle('compact', compact);
+  if (el.swCompact) el.swCompact.classList.toggle('on', compact);
   markSeg(el.intervalSeg, s.intervalMin || 1);
   /* 旧值 window / 含 window 的自定义链都按智能显示；后台页兜底已停用 */
   let mode = s.mode || 'smart';
@@ -201,6 +214,7 @@ function renderSettings(s) {
     ? '其他方式…'
     : (mode === 'custom' ? '自定义：' + chain.map(function (k) { return MODE_SHORT[k] || k; }).join(' → ') + ' · 改' : MODE_NAME[mode] + ' · 改');
   markSeg(el.maxSeg, s.notifyMax || 3);
+  markSeg(el.mergeSeg, (s.mergeWindowMin === 0 || s.mergeWindowMin) ? Number(s.mergeWindowMin) : 5);
   el.modeDesc.textContent = mode === 'custom'
     ? '自定义顺序：' + chain.map(function (k, i) { return (i + 1) + '. ' + MODE_NAME[k]; }).join('　') + '；前一步没成就试下一步'
     : MODE_DESC[mode];
@@ -224,6 +238,10 @@ function renderSettings(s) {
   renderMutes(s);
   renderTarget(s);
   el.swToast.classList.toggle('on', !!s.toast);
+  markSeg(el.toastCapSeg, s.toastCap || 2);
+  if (el.swToastSound) el.swToastSound.classList.toggle('on', !!s.toastSound);
+  markSeg(el.toastToneSeg, s.toastTone === 'soft' ? 'soft' : 'chime');
+  if (el.toastToneBox) el.toastToneBox.classList.toggle('off', !s.toastSound);
   renderPush(s);
   renderFollow(s);
   renderWeek();
@@ -251,6 +269,8 @@ function pushTip(text) {
 function renderPush(s) {
   if (el.pushInput) el.pushInput.value = s.pushUrl || '';
   el.swPush.classList.toggle('on', !!s.pushOn);
+  if (el.swDigest) el.swDigest.classList.toggle('on', s.digestOn !== false);
+  if (el.digestTime) el.digestTime.value = s.digestTime || '20:00';
 }
 
 async function savePush() {
@@ -1644,6 +1664,27 @@ el.maxSeg.addEventListener('click', function (e) {
   save({ notifyMax: Number(b.dataset.v) });
 });
 
+el.mergeSeg.addEventListener('click', function (e) {
+  const b = e.target.closest('button');
+  if (!b || b.dataset.v === undefined) return;
+  markSeg(el.mergeSeg, b.dataset.v);
+  save({ mergeWindowMin: Number(b.dataset.v) });
+});
+
+el.toastCapSeg.addEventListener('click', function (e) {
+  const b = e.target.closest('button');
+  if (!b || !b.dataset.v) return;
+  markSeg(el.toastCapSeg, b.dataset.v);
+  save({ toastCap: Number(b.dataset.v) });
+});
+
+if (el.toastToneSeg) el.toastToneSeg.addEventListener('click', function (e) {
+  const b = e.target.closest('button');
+  if (!b || !b.dataset.v) return;
+  markSeg(el.toastToneSeg, b.dataset.v);
+  save({ toastTone: b.dataset.v });
+});
+
 [['swNotify', 'notify'], ['swBadge', 'badge'], ['swSound', 'sound'], ['swSiteSkin', 'siteSkin']]
   .forEach(function (pair) {
     const node = el[pair[0]];
@@ -1677,7 +1718,7 @@ el.tgtSeg.addEventListener('click', function (e) {
   save({ notifyTarget: b.dataset.v });
 });
 
-[['swToast', 'toast'], ['swPush', 'pushOn']].forEach(function (pair) {
+[['swToast', 'toast'], ['swToastSound', 'toastSound'], ['swPush', 'pushOn'], ['swDigest', 'digestOn']].forEach(function (pair) {
   const node = el[pair[0]];
   if (!node) return;
   node.addEventListener('click', function () {
@@ -1701,6 +1742,25 @@ if (el.toastTry) el.toastTry.addEventListener('click', async function () {
   el.toastTip.textContent = resp && resp.ok
     ? '已发到 ' + (resp.n || 0) + ' 个 Pickcat 页面'
     : '没发出去：先把 Pickcat 页面开着一个';
+});
+
+if (el.digestTime) el.digestTime.addEventListener('change', function () {
+  const v = el.digestTime.value || '20:00';
+  save({ digestTime: v });
+  if (el.digestTip) el.digestTip.textContent = '每天 ' + v + ' 左右推送';
+});
+
+if (el.digestTry) el.digestTry.addEventListener('click', async function () {
+  if (el.digestTip) el.digestTip.textContent = '正在汇总最近 24 小时…';
+  const resp = await send({ type: 'PC_DIGEST_NOW' });
+  if (!el.digestTip) return;
+  if (resp && resp.ok) {
+    el.digestTip.textContent = resp.total
+      ? ('已发出：' + resp.total + ' 条，看系统通知')
+      : '已发出一条（最近 24 小时没有通知）';
+  } else {
+    el.digestTip.textContent = '没发成：' + ((resp && resp.error) || '站点可能没登录');
+  }
 });
 
 if (el.weekSeg) el.weekSeg.addEventListener('click', function (e) {
@@ -2396,13 +2456,38 @@ function renderSkinStyle(st) {
   });
 });
 
+/* 简洁模式：藏掉每行灰字，只存一个布尔；点击立刻生效，保存后 render 会再对齐一次 */
+if (el.swCompact) {
+  el.swCompact.addEventListener('click', function () {
+    const next = !el.swCompact.classList.contains('on');
+    el.swCompact.classList.toggle('on', next);
+    document.body.classList.toggle('compact', next);
+    save({ compactDesc: next });
+  });
+}
+
+/* 总览快捷入口：展开对应大组并滚过去 */
+document.querySelectorAll('.ov-chip[data-jump]').forEach(function (chip) {
+  chip.addEventListener('click', function () {
+    const d = document.getElementById(chip.dataset.jump);
+    if (!d) return;
+    d.open = true;
+    try { d.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+    catch (e) { d.scrollIntoView(); }
+  });
+});
+
 /* 从引导页「去设置」跳过来：滚到自动更新那一栏并闪一下边 */
 (function () {
   if (location.hash !== '#auto') return;
   const card = document.getElementById('auto');
   if (!card) return;
   setTimeout(function () {
-    try { card.scrollIntoView({ block: 'center' }); } catch (e) { card.scrollIntoView(); }
+    try {
+      const host = card.closest('details');
+      if (host) host.open = true;
+      card.scrollIntoView({ block: 'center' });
+    } catch (e) { try { card.scrollIntoView(); } catch (e2) {} }
     card.classList.add('flash');
     setTimeout(function () { card.classList.remove('flash'); }, 1600);
   }, 120);

@@ -2,7 +2,7 @@
   "union": "pickcat-adds-union",
   "spec": "1.0",
   "pluginId": "shequ.pickcat.notify",
-  "version": "2.9.2",
+  "version": "2.9.3",
   "handshake": true,
   "capabilities": [
     "panel",

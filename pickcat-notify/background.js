@@ -43,20 +43,39 @@ const DEFAULTS = {
   notifyTarget: 'direct',
   /* 页面内轻提示：右下角细条，3 秒自散 */
   toast: false,
+  /* 同类系统通知聚合窗口（分钟）：窗口内的多条合成一条；0 = 每条都单独弹。
+     单条仍直达楼层，聚成多条后点通知进对应消息中心分类 */
+  mergeWindowMin: 5,
+  /* 网页右下角提示条同屏最多几条，超出的折成一个「还有 N 条」 */
+  toastCap: 2,
+  /* 页内提示音：只在网页提示条显示时由页面合成播放（桌面通知音归系统管）；
+     toastTone = chime 清脆双音 / soft 柔和单音。按消息类型给不同音高 */
+  toastSound: false,
+  toastTone: 'chime',
   /* 推送到手机：一个第三方地址，每条通知同时发一次 */
   pushOn: false,
   pushUrl: '',
   /* 追更：手动记下的帖子，后面有新楼就提醒一次 */
-  followTopics: []
+  followTopics: [],
+  /* 每日摘要：到点把最近 24 小时汇总成一条系统通知；当天没消息不弹 */
+  digestOn: true,
+  digestTime: '20:00'
 };
 
-/* 消息中心只有四个分类（站点自己的 tab 名：/notifications?tab=xxx）：
-   mention 提到我的 / reply 回复我的 / like 收到的赞 / system 系统通知。
-   点「消息中心」时按这条消息的类型自己落到对应那一栏，不让用户在设置里瞎选：
-   站点里 USER_MENTIONED、WORK_COMMENT_MENTIONED 属于 mention；
-   REPLY_CREATED、WORK_COMMENT_CREATED、WORK_COMMENT_REPLY_CREATED 属于 reply；
-   POST_LIKED、WORK_LIKED、WORK_COMMENT_LIKED 属于 like；其余（含 USER_FOLLOWED）都归 system。 */
-const CENTER_TABS = ['mention', 'reply', 'like', 'system'];
+/* 扩展内部仍分五类（mention/reply/like/follow/system），用于开关、统计、提示音、聚合。
+   站点消息中心 2026-12 改版后左侧只有四栏，tab 名也变了（实测登录态）：
+   reply「回复与@」（@我已并进这一栏，旧 ?tab=mention 不再是独立栏）、
+   like「收到的赞」、following「关注动态」、system「系统通知」。
+   centerUrl 负责把内部类别翻译成站点真实 tab；对不上的一律落 system。 */
+const CENTER_TABS = ['reply', 'like', 'following', 'system'];
+const SITE_TAB = {
+  mention: 'reply',
+  reply: 'reply',
+  like: 'like',
+  follow: 'following',
+  following: 'following',
+  system: 'system'
+};
 const TYPE_TAB = {
   USER_MENTIONED: 'mention',
   WORK_COMMENT_MENTIONED: 'mention',
@@ -65,7 +84,9 @@ const TYPE_TAB = {
   WORK_COMMENT_REPLY_CREATED: 'reply',
   POST_LIKED: 'like',
   WORK_LIKED: 'like',
-  WORK_COMMENT_LIKED: 'like'
+  WORK_COMMENT_LIKED: 'like',
+  /* 只有“别人关注我”算社交关注；FOLLOWED_AUTHOR_* 是我追更的作者发新内容，仍归系统/追更 */
+  USER_FOLLOWED: 'follow'
 };
 function tabForType(type) {
   const t = String(type || '').toUpperCase();
@@ -73,10 +94,11 @@ function tabForType(type) {
   if (t.indexOf('MENTION') >= 0) return 'mention';
   if (t.indexOf('REPLY') >= 0 || t.indexOf('COMMENT_CREATED') >= 0) return 'reply';
   if (t.indexOf('LIKED') >= 0) return 'like';
+  if (t === 'USER_FOLLOWED') return 'follow';
   return 'system';
 }
 function centerUrl(tab) {
-  const t = CENTER_TABS.indexOf(tab) >= 0 ? tab : 'system';
+  const t = SITE_TAB[tab] || (CENTER_TABS.indexOf(tab) >= 0 ? tab : 'system');
   return BASE + '/notifications?tab=' + t;
 }
 
@@ -1482,7 +1504,7 @@ async function pushOut(c, title, message, link) {
    不能从后台用 chrome.runtime.sendMessage 广播——那个方向到不了内容脚本，
    真实新消息会一条提示都不出来；设置页的“试一下”一直走的是 tabs.sendMessage，
    所以测试能亮、真消息不亮。这里跟测试按钮用同一条通道。 */
-async function toastOut(c, title, message, link) {
+async function toastOut(c, title, message, link, noteType) {
   if (!c || !c.toast) return 0;
   try {
     const tabs = await chrome.tabs.query({ url: BASE + '/*' });
@@ -1492,7 +1514,9 @@ async function toastOut(c, title, message, link) {
       if (tabId == null) continue;
       const r = await messageTimeout(
         chrome.tabs.sendMessage(tabId, {
-          type: 'PC_TOAST', title: title, text: message, url: link, at: Date.now()
+          type: 'PC_TOAST', title: title, text: message, url: link, at: Date.now(),
+          noteType: noteType || 'system',
+          sound: !!c.toastSound, tone: c.toastTone === 'soft' ? 'soft' : 'chime'
         }).catch(function () { return null; }),
         1200
       );
@@ -1525,6 +1549,69 @@ async function createNote(id, opts) {
   }
 }
 
+/* ---------- 系统通知聚合 ----------
+   同一个分类在窗口内的多条消息共用一个稳定通知 id，后到的直接覆盖更新，
+   不再一条刷一屏。组状态单独存一个 key，避免和通知点击用的 pending 互相覆盖。
+   只聚合系统通知；手机推送仍按每条实时发（第三方通道没有「更新同一条」的能力）。 */
+const GROUP_KEY = 'notifyGroupsV1';
+const GROUP_LABEL = { mention: '@我', reply: '回复', like: '赞', follow: '关注', system: '系统' };
+
+async function getGroups() {
+  const got = await chrome.storage.local.get(GROUP_KEY);
+  const g = got[GROUP_KEY];
+  return (g && typeof g === 'object') ? g : {};
+}
+
+function clipLine(s, n) {
+  s = String(s || '').replace(/\s+/g, ' ').trim();
+  return s.length > n ? s.slice(0, n - 1) + '…' : s;
+}
+
+/* 只计算这一条会并进哪个组、长什么样，先不写盘；通知真的建出来再 commit，
+   避免创建失败却已经把计数加上，下轮重试时数字虚高 */
+async function peekGroup(key, title, message, winMin) {
+  const now = Date.now();
+  const gs = await getGroups();
+  Object.keys(gs).forEach(function (k) {
+    if (!gs[k] || now - (gs[k].lastAt || 0) > winMin * 60000) delete gs[k];
+  });
+  const old = gs[key];
+  const fresh = (!old || now - (old.lastAt || 0) > winMin * 60000);
+  const g = fresh ? null : old;
+  const gid = g ? g.nid : ('pickcat-grp-' + key + '-' + now);
+  const count = (g ? g.count : 0) + 1;
+  let gTitle = title;
+  let gMessage = message;
+  if (count >= 2) {
+    gTitle = count + ' 条新' + (GROUP_LABEL[key] || '消息');
+    const prev = g && g.items && g.items.length ? g.items[g.items.length - 1] : null;
+    const lines = [];
+    if (count === 2 && prev && prev.message) lines.push(clipLine(prev.message, 48));
+    lines.push(clipLine(message, 48));
+    if (count > 2) lines.push('等 ' + count + ' 条，点开看全部');
+    gMessage = lines.join('\n');
+  }
+  return {
+    gs: gs, key: key, gid: gid, count: count,
+    firstAt: g ? g.firstAt : now,
+    title: gTitle, message: gMessage,
+    item: { title: clipLine(title, 60), message: clipLine(message, 60), at: now }
+  };
+}
+
+async function commitGroup(agg) {
+  if (!agg) return;
+  const gs = agg.gs;
+  const old = gs[agg.key] || { nid: agg.gid, firstAt: agg.firstAt, items: [] };
+  old.nid = agg.gid;
+  old.count = agg.count;
+  old.lastAt = Date.now();
+  old.firstAt = agg.firstAt || old.firstAt;
+  old.items = (old.items || []).concat([agg.item]).slice(-3);
+  gs[agg.key] = old;
+  await chrome.storage.local.set({ [GROUP_KEY]: gs });
+}
+
 async function showItemNote(raw, watch) {
   const c = await cfg();
   const one = normalizeItem(raw);
@@ -1545,36 +1632,47 @@ async function showItemNote(raw, watch) {
   const nid = NOTE_PREFIX + String(raw.id || Date.now());
   const ns = await noteState();
   /* 落点按设置走：默认直达那一楼；选了消息中心就按这条消息的类型停到对应那一栏 */
-  const link = c.notifyTarget === 'center' ? centerUrl(tabForType(one.type)) : linkFor(one);
-  ns.pending[nid] = { url: link, at: Date.now() };
+  const typeTab = tabForType(one.type);
+  const link = c.notifyTarget === 'center' ? centerUrl(typeTab) : linkFor(one);
+
+  /* 同类聚合：窗口内复用同一条系统通知。手机推送和页内提示仍按单条走，
+     聚合只作用于会留在通知中心的系统通知，避免第三方通道和网页细条丢消息。 */
+  const winMin = Number(c.mergeWindowMin);
+  const agg = (winMin > 0)
+    ? await peekGroup(typeTab, title, message, winMin)
+    : null;
+  const useId = agg ? agg.gid : nid;
+  /* 聚成多条后没法同时直达几个楼层，统一落到该分类的消息中心；单条保持原落点 */
+  const destUrl = (agg && agg.count >= 2) ? centerUrl(typeTab) : link;
+
+  ns.pending[useId] = { url: destUrl, at: Date.now() };
   await saveNoteState(prunePending(ns));
 
   await capNotifications();
-  const ok = await createNote(nid, {
+  const ok = await createNote(useId, {
     type: 'basic',
     iconUrl: iconUrl,
-    title: title,
-    message: message,
+    title: agg ? agg.title : title,
+    message: agg ? agg.message : message,
     contextMessage: 'pickcat 通知',
     silent: !c.sound,
     priority: 2
   });
   if (!ok) {
-    /* 系统通知没建出来：把刚写的 pending 撤掉，并让调用方不要把这条记成已见，
-       下一轮还能重试；否则这条消息会永久静音。 */
     const latest = await noteState();
-    delete latest.pending[nid];
+    delete latest.pending[useId];
     await saveNoteState(prunePending(latest));
     return null;
   }
-  await rememberNote(nid);
+  if (agg) await commitGroup(agg);
+  await rememberNote(useId);
   await capNotifications();
 
   /* 同时推一份到手机、顺手在页面上走一条细条 */
   await pushOut(c, title, message, link);
-  await toastOut(c, title, message, link);
+  await toastOut(c, title, message, link, typeTab);
 
-  return nid;
+  return useId;
 }
 
 /* 新消息比设置里允许的条数多时，多出来的合并成一条「还有 N 条」 */
@@ -1781,6 +1879,115 @@ async function weekFetch(days, sinceArg, untilArg) {
   return { since: since, until: until, days: d, items: items, pages: pages, partial: partial };
 }
 
+/* ---------- 每日摘要 ----------
+   到点把最近 24 小时的通知合成一条，而不是逐条刷。数据直接复用 weekFetch(1)，
+   它已经按 cursor 翻页、按时间截断。当天没有消息就不发；免打扰时段内也不发。 */
+const DIGEST_ALARM = 'pickcat-digest';
+const DIGEST_STATE_KEY = 'digestState';
+
+function digestDayKey(ts) {
+  const d = new Date(ts);
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+}
+
+async function markDigestSent(key) {
+  await chrome.storage.local.set({ [DIGEST_STATE_KEY]: { lastDate: key, at: Date.now() } });
+}
+
+async function applyDigestSchedule() {
+  try { await chrome.alarms.clear(DIGEST_ALARM); } catch (e) { /* 没有旧闹钟 */ }
+  const c = await cfg();
+  if (c.digestOn === false) return;
+  const m = /^([01]?\d|2[0-3]):([0-5]\d)$/.exec(String(c.digestTime || ''));
+  const hh = m ? Number(m[1]) : 20;
+  const mm = m ? Number(m[2]) : 0;
+  const n = new Date();
+  let when = new Date(n.getFullYear(), n.getMonth(), n.getDate(), hh, mm, 0, 0).getTime();
+  /* 今天这个点已经过了（或就在半分钟内），排到明天；之后每 1440 分钟一次 */
+  if (when <= Date.now() + 30000) when += 24 * 3600 * 1000;
+  await chrome.alarms.create(DIGEST_ALARM, { when: when, periodInMinutes: 1440 });
+}
+
+async function runDigest(manual) {
+  const c = await cfg();
+  const key = digestDayKey(Date.now());
+  if (!manual) {
+    if (c.digestOn === false) return { skipped: 'off' };
+    if (inDnd(c)) return { skipped: 'dnd' };
+    const ds = (await chrome.storage.local.get(DIGEST_STATE_KEY))[DIGEST_STATE_KEY] || {};
+    if (ds.lastDate === key) return { skipped: 'once' };
+  }
+
+  let items = [];
+  try {
+    const data = await weekFetch(1);
+    items = data.items || [];
+  } catch (e) {
+    /* 手动触发时把错误带回设置页；定时触发不标记，下个闹钟周期可再试 */
+    const msg = String((e && e.message) || e);
+    if (manual) return { ok: false, error: msg };
+    return { ok: false, error: msg };
+  }
+
+  if (!items.length && !manual) {
+    await markDigestSent(key);
+    return { skipped: 'empty', total: 0 };
+  }
+
+  const cnt = { reply: 0, mention: 0, like: 0, follow: 0, system: 0 };
+  const people = {};
+  items.forEach(function (it) {
+    if (it.type === 'USER_FOLLOWED') cnt.follow += 1;
+    else {
+      const t = tabForType(it.type);
+      cnt[t] = (cnt[t] || 0) + 1;
+    }
+    const a = String(it.actor || '').trim();
+    if (a && a !== '站点') people[a] = (people[a] || 0) + 1;
+  });
+
+  const parts = [];
+  if (cnt.reply) parts.push('回复 ' + cnt.reply);
+  if (cnt.mention) parts.push('@我 ' + cnt.mention);
+  if (cnt.like) parts.push('赞 ' + cnt.like);
+  if (cnt.follow) parts.push('新关注 ' + cnt.follow);
+  if (cnt.system) parts.push('系统 ' + cnt.system);
+  const topPeople = Object.keys(people)
+    .sort(function (a, b) { return people[b] - people[a]; })
+    .slice(0, 3)
+    .map(function (n) { return n + ' ' + people[n]; })
+    .join('、');
+
+  const total = items.length;
+  let message = total
+    ? (parts.join(' · ') || ('共 ' + total + ' 条'))
+    : '近 24 小时没有新通知';
+  if (topPeople) message += '\n最活跃：' + topPeople;
+  const title = total ? ('今日 PICKCAT 小结 · ' + total + ' 条') : '今日 PICKCAT 小结';
+
+  const nid = 'pickcat-digest-' + key + (manual ? '-try' : '');
+  const ns = await noteState();
+  ns.pending[nid] = { url: BASE + '/notifications', at: Date.now() };
+  await saveNoteState(prunePending(ns));
+  const ok = await createNote(nid, {
+    type: 'basic',
+    iconUrl: chrome.runtime.getURL(ICON_PATH),
+    title: title,
+    message: message,
+    contextMessage: 'pickcat 每日摘要',
+    silent: !c.sound,
+    priority: 0
+  });
+  if (ok) {
+    await rememberNote(nid);
+    await capNotifications();
+  }
+  /* 填了手机推送地址的，摘要也同步发一份 */
+  await pushOut(c, title, message, BASE + '/notifications');
+  if (!manual) await markDigestSent(key);
+  return { ok: !!ok, total: total, message: message };
+}
+
 /* ---------- 主流程 ---------- */
 
 /* 并发锁：闹钟、计时器、手动检查可能撞在一起，上一轮还没读完就跳过，避免叠加兜底页 */
@@ -1893,6 +2100,9 @@ chrome.alarms.onAlarm.addListener(function (alarm) {
   if (alarm.name === AUTO_CHECK_ALARM) {
     autoCheck(false);
   }
+  if (alarm.name === DIGEST_ALARM) {
+    runDigest(false);
+  }
 });
 
 chrome.runtime.onInstalled.addListener(async function (details) {
@@ -1906,6 +2116,7 @@ chrome.runtime.onInstalled.addListener(async function (details) {
   await ensureUnionToken(!!details && details.reason === 'install');
   registerPresence();
   await applyAutoSchedule();
+  await applyDigestSchedule();
   poll();
   startTicker();
 
@@ -1935,6 +2146,7 @@ chrome.runtime.onStartup.addListener(async function () {
   await chrome.storage.local.set({ settings: await cfg() });
   await ensureAlarm();
   await applyAutoSchedule();
+  await applyDigestSchedule();
   poll();
   startTicker();
 });
@@ -1972,6 +2184,14 @@ chrome.notifications.onButtonClicked.addListener(async function (id, index) {
 
 /* 每个版本到底改了什么：升级提示里直接列出来，不再写空话 */
 const UPDATE_NOTES = {
+  '2.9.3': [
+  '跟进站点消息中心改版：分类移到左侧，@我 并入「回复与@」，新增独立的「关注动态」；点通知按新版分类落位',
+  '帖子页分享键旁加了静音喇叭，可直接静音该作者或本帖，设置页静音名单里能看到、能取消',
+  '同类通知在设定时间窗内合并成一条留在系统通知中心；页内提示条可设同屏上限，多出的折成一条',
+  '页内提示音按回复、@、赞、关注、系统分成不同短音，可选清脆或柔和；桌面通知音仍由系统控制',
+  '新增每日摘要：到点把最近一天的回复、@、赞和新关注合成一条，推送时间可改、可单独关闭，默认 20:00',
+  '设置页从八个折叠整理成「通知与推送 / 屏蔽与追更 / 猫衣 / 数据 / 版本与关于」五组，引导页直达保持有效',
+  ],
   '2.9.2': [
   '自动更新不碰脚本：设置页点「选扩展目录」授权一次，之后点「安装更新」扩展自己把包解开写进目录，校验 SHA-256 通过才写，写完自己重载',
   '不再随包附带 .cmd 和计划任务：那套会被杀毒软件当成木马直接删除，已整条去掉；扩展权限只剩闹钟、通知、本地存储',
@@ -2217,7 +2437,7 @@ async function savePatchNow(patch) {
   const next = Object.assign({}, cur, patch || {});
   /* 开关类统一按布尔清洗：导入文件里写 "false"、0、off 都不能被当成开 */
   if (patch) {
-    ['enabled', 'notify', 'badge', 'sound', 'siteSkin', 'toast', 'pushOn'].forEach(function (k) {
+    ['enabled', 'notify', 'badge', 'sound', 'siteSkin', 'toast', 'pushOn', 'toastSound'].forEach(function (k) {
       if (patch[k] !== undefined) next[k] = asBool(patch[k], next[k]);
     });
     if (patch.notifyTypes && typeof patch.notifyTypes === 'object') {
@@ -2243,6 +2463,17 @@ async function savePatchNow(patch) {
   }
   if (patch && patch.intervalMin != null) next.intervalMin = clampMin(patch.intervalMin);
   if (patch && patch.notifyMax != null) next.notifyMax = Math.max(1, Math.min(5, Number(patch.notifyMax) || 3));
+  if (patch && patch.mergeWindowMin != null) {
+    const mw = Number(patch.mergeWindowMin);
+    next.mergeWindowMin = [0, 1, 3, 5, 10].indexOf(mw) >= 0 ? mw : 5;
+  }
+  if (patch && patch.toastCap != null) next.toastCap = Math.max(1, Math.min(5, Number(patch.toastCap) || 2));
+  if (patch && patch.toastTone != null) next.toastTone = patch.toastTone === 'soft' ? 'soft' : 'chime';
+  if (patch && patch.digestOn !== undefined) next.digestOn = asBool(patch.digestOn, next.digestOn);
+  if (patch && patch.digestTime != null) {
+    next.digestTime = /^([01]?\d|2[0-3]):([0-5]\d)$/.test(String(patch.digestTime))
+      ? String(patch.digestTime) : '20:00';
+  }
   /* 关键词：逗号/顿号/分号/换行都当分隔符，去空、去重、最多 10 个，防止输入框里塞一长串 */
   if (patch && Array.isArray(patch.keywords)) {
     const seen = {};
@@ -2343,6 +2574,10 @@ async function savePatchNow(patch) {
   next.mode = cleanedMode.mode;
   next.chain = cleanedMode.chain;
   await chrome.storage.local.set({ settings: next });
+  /* 摘要开关或时间变了，重排每日闹钟；失败不影响设置保存 */
+  if (patch && (patch.digestOn !== undefined || patch.digestTime != null)) {
+    applyDigestSchedule().catch(function () { /* 闹钟不可用时忽略 */ });
+  }
   return next;
 }
 
@@ -2529,10 +2764,18 @@ chrome.runtime.onMessage.addListener(function (msg, sender, sendResponse) {
     return false;
   }
 
+  /* 设置页「立即发一份摘要」：强制跑一次，不受当天已发 / 免打扰限制 */
+  if (msg.type === 'PC_DIGEST_NOW') {
+    runDigest(true).then(function (r) { sendResponse(r || { ok: false }); })
+      .catch(function (e) { sendResponse({ ok: false, error: String((e && e.message) || e) }); });
+    return true;
+  }
+
   /* 设置页那两个「试一条」：不走真实消息，只验通道通不通 */
   if (msg.type === 'PC_TOAST_TEST') {
     (async function () {
       try {
+        const c = await cfg();
         const tabs = await chrome.tabs.query({ url: ['https://shequ.pickcat.com/*', 'https://pickcat.dao3.fun/*'] });
         let n = 0;
         for (let i = 0; i < tabs.length; i++) {
@@ -2541,7 +2784,10 @@ chrome.runtime.onMessage.addListener(function (msg, sender, sendResponse) {
               type: 'PC_TOAST',
               title: 'pickcat 有新消息',
               text: '羽Yu 赞了你的帖子（这条是试的）',
-              url: BASE
+              url: BASE,
+              noteType: 'like',
+              sound: !!c.toastSound,
+              tone: c.toastTone === 'soft' ? 'soft' : 'chime'
             });
             n++;
           } catch (e) { /* 那个标签还没加载 content script */ }

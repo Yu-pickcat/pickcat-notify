@@ -228,6 +228,33 @@
     font-size: 11.5px; padding: 1px 5px; border-radius: 5px;
     background: var(--surface-solid); border: 1px solid var(--line);
   }
+  .fold-sep{height:1px;border:0;background:var(--line-soft);margin:18px 0 6px;}
+
+  /* 顶部总览 */
+  .ov { display:flex; flex-direction:column; gap:13px; }
+  .ov-line { display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
+  .ov-diag { flex:1 1 300px; min-width:0; font-size:12.5px; line-height:1.9; color:var(--ink-2); }
+  .ov-btns { display:flex; align-items:center; gap:7px; flex-wrap:wrap; }
+  .ov-quick { display:flex; gap:8px; flex-wrap:wrap; }
+  .ov-chip {
+    border:1px solid var(--line); background:var(--surface); color:var(--ink-2);
+    border-radius:999px; padding:7px 15px; font:inherit; font-size:12.5px; cursor:pointer;
+    transition:border-color .16s var(--ease), color .16s var(--ease), transform .12s var(--ease);
+  }
+  .ov-chip:hover { border-color:var(--brand); color:var(--brand); }
+  .ov-chip:active { transform:scale(.96); }
+  .ov-compact { display:inline-flex; align-items:center; gap:7px; font-size:12px; color:var(--muted); cursor:pointer; user-select:none; white-space:nowrap; }
+  .ov-compact .switch { transform:scale(.86); transform-origin:right center; }
+
+  /* 简洁模式：藏掉每行的灰色解释；带 .keep 的（如安装目录）保留 */
+  body.compact .row-desc { display:none; }
+  body.compact .row-desc.keep { display:block; }
+  /* 字少了就别再一行一条线：去掉行底线、分段顶线和粗分隔条，靠留白分组 */
+  body.compact .fold-body .row { border-bottom:0; padding:8px 0; }
+  body.compact .fold-body .row-col { gap:7px; }
+  body.compact .fold-body .sub-title { border-top:0; margin:18px 0 2px; padding-top:0; }
+  body.compact .fold-sep { display:none; }
+  body.compact .fold-body .detail { margin-top:10px; padding-top:9px; }
 </style>
 </head>
 <body>
@@ -240,33 +267,308 @@
     </div>
   </header>
 
-  <div class="card">
-    <div class="sec-title">检查</div>
-    <div class="row row-col">
-      <div class="row-label">多久查一次</div>
-      <div class="row-desc">间隔越短越及时，也越费流量；30 秒是浏览器允许的最快速度</div>
-      <div class="seg seg-fill" id="intervalSeg">
-        <button type="button" data-v="0.5">30 秒</button>
-        <button type="button" data-v="1">1 分钟</button>
-        <button type="button" data-v="3">3 分钟</button>
-        <button type="button" data-v="5">5 分钟</button>
-        <button type="button" data-v="10">10 分钟</button>
-        <button type="button" data-v="30">半小时</button>
+  <div class="card ov" id="overviewCard">
+    <div class="ov-line">
+      <div class="ov-diag" id="diag">读取中…</div>
+      <div class="ov-btns">
+        <button class="btn btn-ghost btn-sm" id="checkNow" type="button">立即检查</button>
+        <button class="btn btn-ghost btn-sm" id="openSite" type="button">打开 Pickcat</button>
+        <button class="btn btn-ghost btn-sm" id="openWelcome" type="button">引导页</button>
+        <span class="ov-compact">简洁小字
+          <span class="switch on" id="swCompact"><span class="knob"></span></span>
+        </span>
       </div>
     </div>
-    <div class="row row-col">
-      <div class="row-label">检查方式</div>
-      <div class="row-desc" id="modeDesc">智能：你开着 Pickcat 页面就直接读它；没开就直连接口</div>
-      <div class="inline-line">
-        <div class="seg" id="modeSeg">
-          <button type="button" data-v="smart">智能</button>
-        </div>
-        <button class="btn btn-ghost btn-sm" id="modeOther">其他方式…</button>
-      </div>
+    <div class="ov-quick">
+      <button class="ov-chip" type="button" data-jump="notifyFold">通知与推送</button>
+      <button class="ov-chip" type="button" data-jump="blockFold">屏蔽与追更</button>
+      <button class="ov-chip" type="button" data-jump="skinFold">猫衣</button>
+      <button class="ov-chip" type="button" data-jump="dataFold">数据</button>
+      <button class="ov-chip" type="button" data-jump="updateFold">版本与关于</button>
     </div>
   </div>
 
-  <details class="card fold" id="skinFold">
+  <details class="card fold" id="notifyFold">
+    <summary class="fold-head">通知与推送<span class="fold-hint">提醒 · 提示音 · 免打扰 · 摘要 · 手机</span></summary>
+    <div class="fold-body">
+<div class="sec-title">检查</div>
+        <div class="row row-col">
+          <div class="row-label">多久查一次</div>
+          <div class="row-desc">间隔越短越及时，也越费流量；30 秒是浏览器允许的最快速度</div>
+          <div class="seg seg-fill" id="intervalSeg">
+            <button type="button" data-v="0.5">30 秒</button>
+            <button type="button" data-v="1">1 分钟</button>
+            <button type="button" data-v="3">3 分钟</button>
+            <button type="button" data-v="5">5 分钟</button>
+            <button type="button" data-v="10">10 分钟</button>
+            <button type="button" data-v="30">半小时</button>
+          </div>
+        </div>
+        <div class="row row-col">
+          <div class="row-label">检查方式</div>
+          <div class="row-desc" id="modeDesc">智能：你开着 Pickcat 页面就直接读它；没开就直连接口</div>
+          <div class="inline-line">
+            <div class="seg" id="modeSeg">
+              <button type="button" data-v="smart">智能</button>
+            </div>
+            <button class="btn btn-ghost btn-sm" id="modeOther">其他方式…</button>
+          </div>
+        </div>
+    <details class="detail">
+      <summary>关掉网页还能收到吗</summary>
+      <div class="note">
+        <div class="note-row"><b>关掉 Pickcat 标签页：能。</b>检查跑在浏览器自己的定时任务里，跟网页开没开无关。</div>
+        <div class="note-row"><b>关掉浏览器窗口、进程还在后台：能。</b>要在 Chrome 设置里打开「关闭浏览器后继续运行后台应用」。</div>
+        <div class="note-row"><b>完全退出浏览器：不能。</b>浏览器进程没了，插件也停。</div>
+      </div>
+      <div class="btns">
+        <button class="btn btn-ghost btn-sm" id="closedTest">关掉所有 Pickcat 页面后测试</button>
+      </div>
+    </details>
+
+          <div class="fold-sep"></div>
+
+<div class="sec-head"><div class="sec-title">哪些消息要弹</div><button class="btn btn-ghost btn-sm" id="test" type="button">发一条测试通知</button></div>
+            <div class="row">
+              <div>
+                <div class="row-label">桌面通知</div>
+                <div class="row-desc">显示谁赞了你、回复了什么</div>
+              </div>
+              <div class="switch" id="swNotify"><div class="knob"></div></div>
+            </div>
+            <div id="notifyDeps">
+            <div class="row row-col">
+              <div class="row-label">通知里最多列几条</div>
+              <div class="row-desc">消息多的时候只列最近的，其余写「还有 N 条」</div>
+              <div class="seg seg-fill" id="maxSeg">
+                <button type="button" data-v="1">1 条</button>
+                <button type="button" data-v="2">2 条</button>
+                <button type="button" data-v="3">3 条</button>
+                <button type="button" data-v="4">4 条</button>
+                <button type="button" data-v="5">5 条</button>
+              </div>
+            </div>
+            <div class="row row-col">
+              <div class="row-label">同类通知合并</div>
+              <div class="row-desc">几分钟内同一类消息合成一条留在系统通知中心；只有一条时仍可点一下直达那一楼，合成多条后点进去是对应分类的消息中心。手机推送不受影响，仍每条实时发。</div>
+              <div class="seg seg-fill" id="mergeSeg">
+                <button type="button" data-v="0">不合并</button>
+                <button type="button" data-v="1">1 分钟</button>
+                <button type="button" data-v="3">3 分钟</button>
+                <button type="button" data-v="5">5 分钟</button>
+                <button type="button" data-v="10">10 分钟</button>
+              </div>
+            </div>
+            <div class="row">
+              <div>
+                <div class="row-label">图标上显示未读数字</div>
+                <div class="row-desc">默认关闭，未读靠图标右下角那块变红提示；打开会盖住一部分图标</div>
+              </div>
+              <div class="switch" id="swBadge"><div class="knob"></div></div>
+            </div>
+            <div class="row">
+              <div>
+                <div class="row-label">通知带提示音</div>
+                <div class="row-desc">用系统通知自带的提示音（Windows / Mac 都走系统）；系统开了免打扰或关了通知音就没声，关掉开关则静默弹窗</div>
+              </div>
+              <div class="switch" id="swSound"><div class="knob"></div></div>
+            </div>
+            <div class="sub-title">哪些消息要弹通知</div>
+            <div class="row">
+              <div>
+                <div class="row-label">提到我的（@）</div>
+                <div class="row-desc">帖子里、作品评论里点到了你的名字</div>
+              </div>
+              <div class="check" id="swMention"></div>
+            </div>
+            <div class="row">
+              <div>
+                <div class="row-label">回复我的</div>
+                <div class="row-desc">有人回复你的帖子、评论你的作品、回你的作品评论</div>
+              </div>
+              <div class="check" id="swReply"></div>
+            </div>
+            <div class="row">
+              <div>
+                <div class="row-label">收到的赞</div>
+                <div class="row-desc">帖子、作品、评论被点赞</div>
+              </div>
+              <div class="check" id="swLike"></div>
+            </div>
+            <div class="row">
+              <div>
+                <div class="row-label">新增关注</div>
+                <div class="row-desc">有人关注你，点通知直接进对方主页</div>
+              </div>
+              <div class="check" id="swFollow"></div>
+            </div>
+            <div class="row">
+              <div>
+                <div class="row-label">系统通知</div>
+                <div class="row-desc">管理通知、等级认证、申诉结果、关注帖动态</div>
+              </div>
+              <div class="check" id="swSystem"></div>
+            </div>
+            <div class="row row-col">
+              <div class="row-label">关注关键词</div>
+              <div class="row-desc">标题、摘要或作者名里出现这些词就一定弹，无视上面的开关；最多 10 个</div>
+              <div class="kw-list" id="kwList"></div>
+              <div class="kw-add">
+                <textarea class="kw" id="kwInput" rows="2" placeholder="一次可以粘一串：逗号、顿号、分号、换行都认"></textarea>
+                <button class="btn btn-ghost btn-sm" id="kwAdd" type="button">加进去</button>
+              </div>
+            </div>
+            <div class="row">
+              <div>
+                <div class="row-label">免打扰</div>
+                <div class="row-desc">区段内不弹通知也不出声，未读照常统计；跨午夜按开始那天算</div>
+              </div>
+              <div class="switch" id="swDnd"><div class="knob"></div></div>
+            </div>
+            <div class="dnd" id="dndBox">
+              <div class="dnd-list" id="dndList"></div>
+              <div class="dnd-foot">
+                <button class="btn btn-ghost btn-sm" id="dndAdd" type="button">添加区段</button>
+                <span class="dnd-hint">最多 8 段</span>
+              </div>
+              <div class="dnd-allow">
+                <div class="row-desc">区段里这几类照样放行，一个都不选就是全静音</div>
+                <div class="seg seg-fill" id="allowSeg">
+                  <button type="button" data-t="mention">@我</button>
+                  <button type="button" data-t="reply">回复</button>
+                  <button type="button" data-t="like">赞</button>
+                  <button type="button" data-t="follow">关注</button>
+                  <button type="button" data-t="system">系统</button>
+                </div>
+              </div>
+            </div>
+            </div>
+
+            <div class="sub-title">点通知去哪</div>
+            <div class="row row-col">
+              <div class="row-label">落点</div>
+              <div class="row-desc" id="tgtDesc">现在点通知直接落到那一楼，省一步</div>
+              <div class="seg" id="tgtSeg">
+                <button type="button" data-v="direct">直达那一楼</button>
+                <button type="button" data-v="center">消息中心</button>
+              </div>
+            </div>
+
+            <div class="sub-title">页内提示</div>
+            <div class="row">
+              <div>
+                <div class="row-label">右下角也走一条</div>
+                <div class="row-desc">只在你正看着的那个 Pickcat 页面上走一条细的，3 秒自己消失，点一下直接跳过去；切走的标签不弹（弹了也看不见），系统通知和提示音照常</div>
+              </div>
+              <div class="switch" id="swToast"><div class="knob"></div></div>
+            </div>
+            <div class="row row-col">
+              <div class="row-label">同屏最多几条</div>
+              <div class="row-desc">多条一起到时，网页右下角最多留这么多条，再多的折成一个「还有 N 条」。</div>
+              <div class="seg" id="toastCapSeg">
+                <button type="button" data-v="1">1 条</button>
+                <button type="button" data-v="2">2 条</button>
+                <button type="button" data-v="3">3 条</button>
+              </div>
+            </div>
+            <div class="row">
+              <div>
+                <div class="row-label">页内提示音</div>
+                <div class="row-desc">回复、@我、赞各是不同的短音，只在网页右下角提示条出现时响；桌面通知的声音由 Windows / Mac 系统控制，这里改不了。浏览器要求先在页面上点过一次才允许出声。</div>
+              </div>
+              <div class="switch" id="swToastSound"><div class="knob"></div></div>
+            </div>
+            <div class="row row-col" id="toastToneBox">
+              <div class="row-label">音色</div>
+              <div class="seg" id="toastToneSeg">
+                <button type="button" data-v="chime">清脆</button>
+                <button type="button" data-v="soft">柔和</button>
+              </div>
+            </div>
+            <div class="btns">
+              <button class="btn btn-ghost btn-sm" id="toastTry" type="button">在打开的页面上试一条</button>
+            </div>
+            <div class="tail"><span class="upd-status" id="toastTip">要先把 Pickcat 页面开着</span></div>
+
+          <details class="detail">
+            <summary>每日摘要</summary>
+            <div class="row">
+              <div>
+                <div class="row-label">每天一条小结</div>
+                <div class="row-desc">到点把最近 24 小时的回复、@我、赞和新关注合成一条，附最活跃的人；当天没有消息不弹，处于免打扰时段也不弹。</div>
+              </div>
+              <div class="switch" id="swDigest"><div class="knob"></div></div>
+            </div>
+            <div class="row row-col">
+              <div class="row-label">推送时间</div>
+              <div class="inline-line">
+                <input type="time" id="digestTime" class="wk-date" value="20:00">
+                <button class="btn btn-ghost btn-sm" id="digestTry" type="button">立即发一份</button>
+              </div>
+              <div class="tail"><span class="upd-status" id="digestTip"></span></div>
+            </div>
+          </details>
+          <details class="detail">
+            <summary>推送到手机（ntfy / Bark / Server酱）</summary>
+            <div class="row-desc">填一个第三方地址，每条通知同时往那边发一次。ntfy、Bark、Server酱都认，别的地址按通用的 title / text / url 发。电脑查到消息才发，电脑彻底关机就不发。</div>
+            <div class="kw-add">
+              <input class="kw" id="pushInput" type="text" placeholder="https://ntfy.sh/你随手起的频道名">
+              <button class="btn btn-ghost btn-sm" id="pushSave" type="button">保存</button>
+            </div>
+            <div class="row">
+              <div>
+                <div class="row-label">开启推送</div>
+                <div class="row-desc">地址保存好再打开；打开时可以发一条试试</div>
+              </div>
+              <div class="switch" id="swPush"><div class="knob"></div></div>
+            </div>
+            <div class="btns">
+              <button class="btn btn-ghost btn-sm" id="pushTest" type="button">发一条试试</button>
+            </div>
+            <div class="tail"><span class="upd-status" id="pushTip">第一次保存会问一次这个网址的访问权限，允许之后才发得出去</span></div>
+          </details>
+    </div>
+  </details>
+
+  <details class="card fold" id="blockFold">
+    <summary class="fold-head">屏蔽与追更<span class="fold-hint">静音名单 · 追更帖</span></summary>
+    <div class="fold-body">
+<div class="sec-title">静音名单</div>
+          <div class="row-desc">在名单里的作者、帖子、作品不再弹通知；未读数照常统计，不会漏消息。下面粘一条链接按＋就行（个人主页、帖子、作品地址都认），静音后这些动静不再弹。</div>
+          <div class="kw-add">
+              <input class="kw" id="muteInput" type="text" placeholder="粘链接：个人主页 / 帖子 / 作品都认；也可以直接填作者 id">
+              <button class="btn btn-ghost btn-sm" id="muteAdd" type="button">＋</button>
+            </div>
+          <div class="tail"><span class="upd-status" id="muteTip">粘一条链接，按＋就加进名单</span></div>
+          <div class="row">
+            <div>
+              <div class="row-label">静音的作者</div>
+              <div class="row-desc">他点赞、关注、回复都不弹</div>
+            </div>
+          </div>
+          <div class="kw-list" id="muteAuthors"></div>
+          <div class="row" style="border-top:1px solid var(--line-soft)">
+            <div>
+              <div class="row-label">静音的帖子 / 作品</div>
+              <div class="row-desc">这几条下面的动静都不弹，别人照常</div>
+            </div>
+          </div>
+          <div class="kw-list" id="muteItems"></div>
+
+          <div class="fold-sep"></div>
+
+<div class="sec-title">追更</div>
+          <div class="row-desc">把想盯的帖子粘进来，之后这帖有新楼就提醒一次。站点没有订阅接口，靠每 10 分钟翻一次帖子页数楼层，翻不动就当没变化。</div>
+          <div class="kw-add">
+            <input class="kw" id="followInput" type="text" placeholder="粘帖子链接：/forum/post/xxxx">
+            <button class="btn btn-ghost btn-sm" id="followAdd" type="button">＋</button>
+          </div>
+          <div class="tail"><span class="upd-status" id="followTip">粘一条帖子链接，按＋就加进来</span></div>
+          <div class="kw-list" id="followList"></div>
+    </div>
+  </details>
+
+<details class="card fold" id="skinFold">
     <summary class="fold-head">猫衣<span class="fold-hint">Pickcat 站点皮肤 · 圆角 · 动效</span></summary>
     <div class="fold-body">
     <div class="card card-in-fold">
@@ -327,7 +629,139 @@
     </div>
   </details>
 
-  <div class="mask" id="modeMask">
+  <details class="card fold" id="dataFold">
+    <summary class="fold-head">数据<span class="fold-hint">通知统计 · 备份与恢复</span></summary>
+    <div class="fold-body">
+<div id="statsCard">
+            <div class="sec-title">通知统计</div>
+            <div class="row-desc">选一段时间，看看通知有多少、什么时候最多。下面只给这个范围适合的粒度，点「选粒度」可以自己开关。</div>
+            <div class="wk-filter">
+              <div class="seg seg-fill" id="weekSeg">
+                <button type="button" data-v="1" data-d="1">近 1 天</button>
+                <button type="button" data-v="7" data-d="7">近 7 天</button>
+                <button type="button" data-v="14" data-d="14">近 14 天</button>
+                <button type="button" data-v="30" data-d="30">近 30 天</button>
+                <button type="button" data-v="365" data-d="365">近 12 个月</button>
+              </div>
+              <button class="btn btn-ghost btn-sm" id="weekCustomToggle" type="button">自选日期</button>
+            </div>
+            <div class="wk-daterow" id="weekCustomBox" hidden>
+              <input class="wk-date" id="weekFrom" type="date" aria-label="开始日期">
+              <span>至</span>
+              <input class="wk-date" id="weekTo" type="date" aria-label="结束日期">
+              <button class="btn btn-ghost btn-sm" id="weekApply" type="button">查看</button>
+            </div>
+            <div class="wk-mode">
+              <span>时间粒度</span>
+              <div class="seg" id="weekModeSeg">
+                <button type="button" data-m="day">1天</button>
+                <button type="button" data-m="hour6">6小时</button>
+                <button type="button" data-m="hour">1小时</button>
+              </div>
+              <button class="btn btn-ghost btn-sm" id="weekGranBtn" type="button">选粒度</button>
+            </div>
+            <div class="wk-gran" id="weekGranBox" hidden></div>
+            <div class="wk-top">
+              <div class="wk-top-title">显示条数</div>
+              <div class="wk-top-row">
+                <em>最热闹</em>
+                <div class="seg wk-top-seg" id="weekTopSlotsSeg">
+                  <button type="button" data-v="1">1 条</button>
+                  <button type="button" data-v="3">3 条</button>
+                  <button type="button" data-v="5">5 条</button>
+                </div>
+              </div>
+              <div class="wk-top-row">
+                <em>最常找你</em>
+                <div class="seg wk-top-seg" id="weekTopPeopleSeg">
+                  <button type="button" data-v="1">1 条</button>
+                  <button type="button" data-v="3">3 条</button>
+                  <button type="button" data-v="5">5 条</button>
+                </div>
+              </div>
+            </div>
+            <div id="weekStat"><div class="upd-status">读取中…</div></div>
+            <div class="zoom-row" aria-label="图表缩放">
+              <button class="btn btn-ghost zoom-step" id="weekZoomOut" type="button" aria-label="缩小">−</button>
+              <span class="zoom-label" id="weekZoomLabel">标准</span>
+              <button class="btn btn-ghost zoom-step" id="weekZoomIn" type="button" aria-label="放大">＋</button>
+              <button class="btn btn-ghost btn-sm" id="weekZoomReset" type="button">重置</button>
+            </div>
+            <div class="wk-note" id="weekZoomDesc">拖动图往左右看，按 ＋/− 调时间精度。</div>
+            <div class="btns wk-actions">
+              <button class="btn btn-ghost btn-sm" id="weekLoad" type="button">刷新</button>
+              <button class="btn btn-ghost btn-sm" id="weekSave" type="button">导出图片</button>
+            </div>
+            </div>
+
+          <div class="fold-sep"></div>
+
+<div class="sub-title">备份与恢复</div>
+            <div class="row-desc">把设置、关键词、免打扰、静音名单、追更和推送配置导出成一个 JSON 文件；换电脑或换浏览器时导回来。文件里有推送地址，别随手发给别人。</div>
+            <div class="btns">
+              <button class="btn btn-ghost" id="exportSet" type="button">导出设置</button>
+              <button class="btn btn-ghost" id="importSet" type="button">导入设置</button>
+              <input type="file" id="importFile" accept="application/json,.json" style="display:none">
+            </div>
+            <div class="tail"><span class="upd-status" id="ioStatus"></span></div>
+    </div>
+  </details>
+
+  <details class="card fold" id="updateFold">
+    <summary class="fold-head">版本与关于<span class="fold-hint">检查更新 · 一键安装 · 作者仓库</span></summary>
+    <div class="fold-body">
+<div class="card card-in-fold">
+                  <div class="sec-head">
+                    <div class="sec-title">自动检查更新</div>
+                    <div class="switch" id="swAutoUpdate"><div class="knob"></div></div>
+                  </div>
+                  <div class="row">
+                    <div>
+                      <div class="row-label">当前版本 <b id="verNow"></b></div>
+                      <div class="row-desc upd-line"><span class="dot" id="autoDot"></span><span class="upd-status" id="autoStatus">未检查</span></div>
+                    </div>
+                    <button class="btn btn-ghost btn-sm" id="checkUpdate">检查更新</button>
+                  </div>
+                </div>
+
+                <div class="card card-in-fold" id="auto">
+                  <div class="sec-head">
+                    <div class="sec-title">安装一步到位</div>
+                  </div>
+                  <div class="row">
+                    <div>
+                      <div class="row-label">安装位置</div>
+                      <div class="row-desc keep" id="dirName">未连接</div>
+                    </div>
+                    <button class="btn btn-ghost btn-sm" id="autoPick">选扩展目录</button>
+                  </div>
+                  <div class="btns">
+                    <button class="btn btn-primary" id="autoInstall" style="display:none">安装更新</button>
+                  </div>
+                  <div class="upd-dl" id="autoDl">
+                    <div class="upd-track"><i id="autoFill"></i></div>
+                    <div class="upd-meta">
+                      <span class="upd-pct" id="autoPct">0%</span>
+                      <span class="upd-msg" id="autoMsg">正在准备…</span>
+                    </div>
+                  </div>
+                  <div class="upd-hint" id="updHint"></div>
+                </div>
+
+          <div class="fold-sep"></div>
+
+<div id="aboutFoot">
+              <div class="sec-title">作者与仓库</div>
+                <div class="byline foot">
+                  <span>作者 <a class="repo" href="https://shequ.pickcat.com/profile/01a101ad-91a6-7def-9134-a1b7ebe27c2b" target="_blank" rel="noopener"><b>羽Yu</b></a></span>
+                  <span>项目仓库 <a class="repo" href="https://github.com/Yu-pickcat/pickcat-notify" target="_blank" rel="noopener">github.com/Yu-pickcat/pickcat-notify</a></span>
+                  <span>只在本机读取，不保存密码</span>
+                </div>
+            </div>
+    </div>
+  </details>
+
+<div class="mask" id="modeMask">
     <div class="sheet">
       <div class="sheet-title">自己排读取顺序</div>
       <button type="button" class="opt pick" data-v="page">
@@ -348,7 +782,7 @@
     </div>
   </div>
 
-  <div class="mask" id="weekPreview">
+<div class="mask" id="weekPreview">
     <div class="sheet preview-sheet">
       <div class="sheet-title">导出预览</div>
       <div class="preview-meta" id="weekPreviewMeta"></div>
@@ -360,346 +794,6 @@
     </div>
   </div>
 
-  <div class="card">
-    <div class="sec-title">提醒</div>
-    <div class="row">
-      <div>
-        <div class="row-label">桌面通知</div>
-        <div class="row-desc">显示谁赞了你、回复了什么</div>
-      </div>
-      <div class="switch" id="swNotify"><div class="knob"></div></div>
-    </div>
-    <div id="notifyDeps">
-    <div class="row row-col">
-      <div class="row-label">通知里最多列几条</div>
-      <div class="row-desc">消息多的时候只列最近的，其余写「还有 N 条」</div>
-      <div class="seg seg-fill" id="maxSeg">
-        <button type="button" data-v="1">1 条</button>
-        <button type="button" data-v="2">2 条</button>
-        <button type="button" data-v="3">3 条</button>
-        <button type="button" data-v="4">4 条</button>
-        <button type="button" data-v="5">5 条</button>
-      </div>
-    </div>
-    <div class="row">
-      <div>
-        <div class="row-label">图标上显示未读数字</div>
-        <div class="row-desc">默认关闭，未读靠图标右下角那块变红提示；打开会盖住一部分图标</div>
-      </div>
-      <div class="switch" id="swBadge"><div class="knob"></div></div>
-    </div>
-    <div class="row">
-      <div>
-        <div class="row-label">通知带提示音</div>
-        <div class="row-desc">用系统通知自带的提示音（Windows / Mac 都走系统）；系统开了免打扰或关了通知音就没声，关掉开关则静默弹窗</div>
-      </div>
-      <div class="switch" id="swSound"><div class="knob"></div></div>
-    </div>
-    <div class="sub-title">哪些消息要弹通知</div>
-    <div class="row">
-      <div>
-        <div class="row-label">提到我的（@）</div>
-        <div class="row-desc">帖子里、作品评论里点到了你的名字</div>
-      </div>
-      <div class="check" id="swMention"></div>
-    </div>
-    <div class="row">
-      <div>
-        <div class="row-label">回复我的</div>
-        <div class="row-desc">有人回复你的帖子、评论你的作品、回你的作品评论</div>
-      </div>
-      <div class="check" id="swReply"></div>
-    </div>
-    <div class="row">
-      <div>
-        <div class="row-label">收到的赞</div>
-        <div class="row-desc">帖子、作品、评论被点赞</div>
-      </div>
-      <div class="check" id="swLike"></div>
-    </div>
-    <div class="row">
-      <div>
-        <div class="row-label">新增关注</div>
-        <div class="row-desc">有人关注你，点通知直接进对方主页</div>
-      </div>
-      <div class="check" id="swFollow"></div>
-    </div>
-    <div class="row">
-      <div>
-        <div class="row-label">系统通知</div>
-        <div class="row-desc">管理通知、等级认证、申诉结果、关注帖动态</div>
-      </div>
-      <div class="check" id="swSystem"></div>
-    </div>
-    <div class="row row-col">
-      <div class="row-label">关注关键词</div>
-      <div class="row-desc">标题、摘要或作者名里出现这些词就一定弹，无视上面的开关；最多 10 个</div>
-      <div class="kw-list" id="kwList"></div>
-      <div class="kw-add">
-        <textarea class="kw" id="kwInput" rows="2" placeholder="一次可以粘一串：逗号、顿号、分号、换行都认"></textarea>
-        <button class="btn btn-ghost btn-sm" id="kwAdd" type="button">加进去</button>
-      </div>
-    </div>
-    <div class="row">
-      <div>
-        <div class="row-label">免打扰</div>
-        <div class="row-desc">区段内不弹通知也不出声，未读照常统计；跨午夜按开始那天算</div>
-      </div>
-      <div class="switch" id="swDnd"><div class="knob"></div></div>
-    </div>
-    <div class="dnd" id="dndBox">
-      <div class="dnd-list" id="dndList"></div>
-      <div class="dnd-foot">
-        <button class="btn btn-ghost btn-sm" id="dndAdd" type="button">添加区段</button>
-        <span class="dnd-hint">最多 8 段</span>
-      </div>
-      <div class="dnd-allow">
-        <div class="row-desc">区段里这几类照样放行，一个都不选就是全静音</div>
-        <div class="seg seg-fill" id="allowSeg">
-          <button type="button" data-t="mention">@我</button>
-          <button type="button" data-t="reply">回复</button>
-          <button type="button" data-t="like">赞</button>
-          <button type="button" data-t="follow">关注</button>
-          <button type="button" data-t="system">系统</button>
-        </div>
-      </div>
-    </div>
-    </div>
-  </div>
-
-  <div class="card">
-    <div class="sec-title">静音名单</div>
-    <div class="row-desc">在名单里的作者、帖子、作品不再弹通知；未读数照常统计，不会漏消息。下面粘一条链接按＋就行（个人主页、帖子、作品地址都认），静音后这些动静不再弹。</div>
-    <div class="kw-add">
-        <input class="kw" id="muteInput" type="text" placeholder="粘链接：个人主页 / 帖子 / 作品都认；也可以直接填作者 id">
-        <button class="btn btn-ghost btn-sm" id="muteAdd" type="button">＋</button>
-      </div>
-    <div class="tail"><span class="upd-status" id="muteTip">粘一条链接，按＋就加进名单</span></div>
-    <div class="row">
-      <div>
-        <div class="row-label">静音的作者</div>
-        <div class="row-desc">他点赞、关注、回复都不弹</div>
-      </div>
-    </div>
-    <div class="kw-list" id="muteAuthors"></div>
-    <div class="row" style="border-top:1px solid var(--line-soft)">
-      <div>
-        <div class="row-label">静音的帖子 / 作品</div>
-        <div class="row-desc">这几条下面的动静都不弹，别人照常</div>
-      </div>
-    </div>
-    <div class="kw-list" id="muteItems"></div>
-  </div>
-
-  <div class="card">
-    <div class="sec-title">点通知去哪</div>
-    <div class="row row-col">
-      <div class="row-label">落点</div>
-      <div class="row-desc" id="tgtDesc">现在点通知直接落到那一楼，省一步</div>
-      <div class="seg" id="tgtSeg">
-        <button type="button" data-v="direct">直达那一楼</button>
-        <button type="button" data-v="center">消息中心</button>
-      </div>
-    </div>
-  </div>
-
-  <div class="card">
-    <div class="sec-title">页内提示</div>
-    <div class="row">
-      <div>
-        <div class="row-label">右下角也走一条</div>
-        <div class="row-desc">只在你正看着的那个 Pickcat 页面上走一条细的，3 秒自己消失，点一下直接跳过去；切走的标签不弹（弹了也看不见），系统通知和提示音照常</div>
-      </div>
-      <div class="switch" id="swToast"><div class="knob"></div></div>
-    </div>
-    <div class="btns">
-      <button class="btn btn-ghost btn-sm" id="toastTry" type="button">在打开的页面上试一条</button>
-    </div>
-    <div class="tail"><span class="upd-status" id="toastTip">要先把 Pickcat 页面开着</span></div>
-  </div>
-
-  <div class="card">
-    <div class="sec-title">推送到手机</div>
-    <div class="row-desc">填一个第三方地址，每条通知同时往那边发一次。ntfy、Bark、Server酱都认，别的地址按通用的 title / text / url 发。电脑查到消息才发，电脑彻底关机就不发。</div>
-    <div class="kw-add">
-      <input class="kw" id="pushInput" type="text" placeholder="https://ntfy.sh/你随手起的频道名">
-      <button class="btn btn-ghost btn-sm" id="pushSave" type="button">保存</button>
-    </div>
-    <div class="row">
-      <div>
-        <div class="row-label">开启推送</div>
-        <div class="row-desc">地址保存好再打开；打开时可以发一条试试</div>
-      </div>
-      <div class="switch" id="swPush"><div class="knob"></div></div>
-    </div>
-    <div class="btns">
-      <button class="btn btn-ghost btn-sm" id="pushTest" type="button">发一条试试</button>
-    </div>
-    <div class="tail"><span class="upd-status" id="pushTip">第一次保存会问一次这个网址的访问权限，允许之后才发得出去</span></div>
-  </div>
-
-  <div class="card">
-    <div class="sec-title">追更</div>
-    <div class="row-desc">把想盯的帖子粘进来，之后这帖有新楼就提醒一次。站点没有订阅接口，靠每 10 分钟翻一次帖子页数楼层，翻不动就当没变化。</div>
-    <div class="kw-add">
-      <input class="kw" id="followInput" type="text" placeholder="粘帖子链接：/forum/post/xxxx">
-      <button class="btn btn-ghost btn-sm" id="followAdd" type="button">＋</button>
-    </div>
-    <div class="tail"><span class="upd-status" id="followTip">粘一条帖子链接，按＋就加进来</span></div>
-    <div class="kw-list" id="followList"></div>
-  </div>
-
-  <div class="card" id="statsCard">
-    <div class="sec-title">通知统计</div>
-    <div class="row-desc">选一段时间，看看通知有多少、什么时候最多。下面只给这个范围适合的粒度，点「选粒度」可以自己开关。</div>
-    <div class="wk-filter">
-      <div class="seg seg-fill" id="weekSeg">
-        <button type="button" data-v="1" data-d="1">近 1 天</button>
-        <button type="button" data-v="7" data-d="7">近 7 天</button>
-        <button type="button" data-v="14" data-d="14">近 14 天</button>
-        <button type="button" data-v="30" data-d="30">近 30 天</button>
-        <button type="button" data-v="365" data-d="365">近 12 个月</button>
-      </div>
-      <button class="btn btn-ghost btn-sm" id="weekCustomToggle" type="button">自选日期</button>
-    </div>
-    <div class="wk-daterow" id="weekCustomBox" hidden>
-      <input class="wk-date" id="weekFrom" type="date" aria-label="开始日期">
-      <span>至</span>
-      <input class="wk-date" id="weekTo" type="date" aria-label="结束日期">
-      <button class="btn btn-ghost btn-sm" id="weekApply" type="button">查看</button>
-    </div>
-    <div class="wk-mode">
-      <span>时间粒度</span>
-      <div class="seg" id="weekModeSeg">
-        <button type="button" data-m="day">1天</button>
-        <button type="button" data-m="hour6">6小时</button>
-        <button type="button" data-m="hour">1小时</button>
-      </div>
-      <button class="btn btn-ghost btn-sm" id="weekGranBtn" type="button">选粒度</button>
-    </div>
-    <div class="wk-gran" id="weekGranBox" hidden></div>
-    <div class="wk-top">
-      <div class="wk-top-title">显示条数</div>
-      <div class="wk-top-row">
-        <em>最热闹</em>
-        <div class="seg wk-top-seg" id="weekTopSlotsSeg">
-          <button type="button" data-v="1">1 条</button>
-          <button type="button" data-v="3">3 条</button>
-          <button type="button" data-v="5">5 条</button>
-        </div>
-      </div>
-      <div class="wk-top-row">
-        <em>最常找你</em>
-        <div class="seg wk-top-seg" id="weekTopPeopleSeg">
-          <button type="button" data-v="1">1 条</button>
-          <button type="button" data-v="3">3 条</button>
-          <button type="button" data-v="5">5 条</button>
-        </div>
-      </div>
-    </div>
-    <div id="weekStat"><div class="upd-status">读取中…</div></div>
-    <div class="zoom-row" aria-label="图表缩放">
-      <button class="btn btn-ghost zoom-step" id="weekZoomOut" type="button" aria-label="缩小">−</button>
-      <span class="zoom-label" id="weekZoomLabel">标准</span>
-      <button class="btn btn-ghost zoom-step" id="weekZoomIn" type="button" aria-label="放大">＋</button>
-      <button class="btn btn-ghost btn-sm" id="weekZoomReset" type="button">重置</button>
-    </div>
-    <div class="wk-note" id="weekZoomDesc">拖动图往左右看，按 ＋/− 调时间精度。</div>
-    <div class="btns wk-actions">
-      <button class="btn btn-ghost btn-sm" id="weekLoad" type="button">刷新</button>
-      <button class="btn btn-ghost btn-sm" id="weekSave" type="button">导出图片</button>
-    </div>
-  </div>
-
-  <div class="card">
-    <div class="sec-title">备份与恢复</div>
-    <div class="row-desc">把设置、关键词、免打扰、静音名单、追更和推送配置导出成一个 JSON 文件；换电脑或换浏览器时导回来。文件里有推送地址，别随手发给别人。</div>
-    <div class="btns">
-      <button class="btn btn-ghost" id="exportSet" type="button">导出设置</button>
-      <button class="btn btn-ghost" id="importSet" type="button">导入设置</button>
-      <input type="file" id="importFile" accept="application/json,.json" style="display:none">
-    </div>
-    <div class="tail"><span class="upd-status" id="ioStatus"></span></div>
-  </div>
-
-  <div class="card">
-    <div class="sec-title">后台体检</div>
-    <div class="diag" id="diag">读取中…</div>
-    <div class="btns">
-      <button class="btn btn-ghost" id="checkNow">立即检查</button>
-      <button class="btn btn-ghost" id="openSite">打开 Pickcat</button>
-      <button class="btn btn-ghost" id="openWelcome">查看引导页</button>
-    </div>
-    <div class="tail">
-      <button class="mini" id="test">发一条测试通知</button>
-    </div>
-  </div>
-
-  <div class="card" id="aboutFold">
-    <div class="sec-title">关于与更新</div>
-    <div class="fold-body">
-    <div class="card card-in-fold">
-      <div class="sec-title">关掉网页还能收到吗</div>
-      <div class="note">
-        <b>关掉 Pickcat 标签页：能。</b>检查跑在浏览器自己的定时任务里，跟网页开没开无关。<br>
-        <b>关掉浏览器窗口、进程还在后台：能。</b>要在 Chrome 设置里打开「关闭浏览器后继续运行后台应用」。<br>
-        <b>完全退出浏览器：不能。</b>浏览器进程没了，插件也停。
-      </div>
-      <div class="btns">
-        <button class="btn btn-ghost" id="closedTest">关掉所有 Pickcat 页面后测试</button>
-      </div>
-    </div>
-
-    <div class="card card-in-fold">
-      <div class="sec-head">
-        <div class="sec-title">自动检查更新</div>
-        <div class="switch" id="swAutoUpdate"><div class="knob"></div></div>
-      </div>
-      <div class="row">
-        <div>
-          <div class="row-label">当前版本 <b id="verNow"></b></div>
-          <div class="row-desc upd-line"><span class="dot" id="autoDot"></span><span class="upd-status" id="autoStatus">未检查</span></div>
-        </div>
-        <button class="btn btn-ghost btn-sm" id="checkUpdate">检查更新</button>
-      </div>
-    </div>
-
-    <div class="card card-in-fold" id="auto">
-      <div class="sec-head">
-        <div class="sec-title">安装一步到位</div>
-      </div>
-      <div class="row">
-        <div>
-          <div class="row-label">安装位置</div>
-          <div class="row-desc" id="dirName">未连接</div>
-        </div>
-        <button class="btn btn-ghost btn-sm" id="autoPick">选扩展目录</button>
-      </div>
-      <div class="btns">
-        <button class="btn btn-primary" id="autoInstall" style="display:none">安装更新</button>
-      </div>
-      <div class="upd-dl" id="autoDl">
-        <div class="upd-track"><i id="autoFill"></i></div>
-        <div class="upd-meta">
-          <span class="upd-pct" id="autoPct">0%</span>
-          <span class="upd-msg" id="autoMsg">正在准备…</span>
-        </div>
-      </div>
-      <div class="upd-hint" id="updHint"></div>
-    </div>
-    </div>
-  </div>
-
-  <div class="card" id="aboutFoot">
-    <div class="sec-title">作者与仓库</div>
-    <div class="fold-body">
-      <div class="byline foot">
-        <span>作者 <a class="repo" href="https://shequ.pickcat.com/profile/01a101ad-91a6-7def-9134-a1b7ebe27c2b" target="_blank" rel="noopener"><b>羽Yu</b></a></span>
-        <span>项目仓库 <a class="repo" href="https://github.com/Yu-pickcat/pickcat-notify" target="_blank" rel="noopener">github.com/Yu-pickcat/pickcat-notify</a></span>
-        <span>只在本机读取，不保存密码</span>
-      </div>
-    </div>
-  </div>
 </div>
 <script src="installer.js"></script>
 <script src="options.js"></script>
